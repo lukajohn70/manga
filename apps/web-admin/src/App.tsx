@@ -388,6 +388,14 @@ export function App() {
     }
   };
 
+  const handleAdminRequestPasswordReset = async (email: string) => {
+    return await authClient.requestPasswordReset(email, 'ADMIN');
+  };
+
+  const handleAdminConfirmPasswordReset = async (email: string, code: string, newPassword: string) => {
+    return await authClient.resetPassword(email, code, newPassword);
+  };
+
   // Keyboard shortcut listener for Command Palette (⌘K) and Sidebar toggle (⌘B)
   React.useEffect(() => {
     const handleGlobalKeyDown = (e: KeyboardEvent) => {
@@ -404,29 +412,58 @@ export function App() {
     return () => window.removeEventListener('keydown', handleGlobalKeyDown);
   }, []);
 
+  const toastBanner = toastMessage ? (
+    <div
+      className={`status-pill ${toastMessage.type === 'success' ? 'good' : toastMessage.type === 'error' ? 'bad' : 'info'}`}
+      style={{
+        position: 'fixed',
+        bottom: '24px',
+        right: '24px',
+        padding: '12px 18px',
+        borderRadius: '12px',
+        boxShadow: 'var(--shadow-lg)',
+        fontSize: '12.5px',
+        fontWeight: 700,
+        zIndex: 9999,
+        display: 'flex',
+        alignItems: 'center',
+        gap: '8px',
+        animation: 'slideUpFade 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
+      }}
+    >
+      <CheckCircle2 size={16} />
+      <span>{toastMessage.text}</span>
+    </div>
+  ) : null;
+
   // Login view when unauthenticated
   if (!adminSession) {
     return (
-      <AdminAuthScreen
-        loginEmail={adminEmail}
-        setLoginEmail={setAdminEmail}
-        loginPassword={adminPassword}
-        setLoginPassword={setAdminPassword}
-        authStep={authStep}
-        setAuthStep={setAuthStep}
-        twoFaMethod={twoFaMethod}
-        setTwoFaMethod={setTwoFaMethod}
-        twoFaCode={twoFaCode}
-        setTwoFaCode={setTwoFaCode}
-        authError={adminAuthError}
-        authLoading={authLoading}
-        onSubmitLogin={handleAdminLoginSubmit}
-        onSubmit2fa={handleAdminVerify2faSubmit}
-        totpSecret={totpSecret}
-        testOtp={testOtp}
-        calculateTotpCode={calculateTotpCode}
-        showToast={showToast}
-      />
+      <>
+        {toastBanner}
+        <AdminAuthScreen
+          loginEmail={adminEmail}
+          setLoginEmail={setAdminEmail}
+          loginPassword={adminPassword}
+          setLoginPassword={setAdminPassword}
+          authStep={authStep}
+          setAuthStep={setAuthStep}
+          twoFaMethod={twoFaMethod}
+          setTwoFaMethod={setTwoFaMethod}
+          twoFaCode={twoFaCode}
+          setTwoFaCode={setTwoFaCode}
+          authError={adminAuthError}
+          authLoading={authLoading}
+          onSubmitLogin={handleAdminLoginSubmit}
+          onSubmit2fa={handleAdminVerify2faSubmit}
+          onRequestPasswordReset={handleAdminRequestPasswordReset}
+          onConfirmPasswordReset={handleAdminConfirmPasswordReset}
+          totpSecret={totpSecret}
+          testOtp={testOtp}
+          calculateTotpCode={calculateTotpCode}
+          showToast={showToast}
+        />
+      </>
     );
   }
 
@@ -434,29 +471,7 @@ export function App() {
     <div style={{ minHeight: '100vh', display: 'flex', backgroundColor: 'var(--bg-app)' }}>
       
       {/* Toast Notification Banner */}
-      {toastMessage && (
-        <div
-          className={`status-pill ${toastMessage.type === 'success' ? 'good' : toastMessage.type === 'error' ? 'bad' : 'info'}`}
-          style={{
-            position: 'fixed',
-            bottom: '24px',
-            right: '24px',
-            padding: '12px 18px',
-            borderRadius: '12px',
-            boxShadow: 'var(--shadow-lg)',
-            fontSize: '12.5px',
-            fontWeight: 700,
-            zIndex: 9999,
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            animation: 'slideUpFade 0.2s cubic-bezier(0.16, 1, 0.3, 1)',
-          }}
-        >
-          <CheckCircle2 size={16} />
-          <span>{toastMessage.text}</span>
-        </div>
-      )}
+      {toastBanner}
 
       {/* Studio Collapsible Sidebar (Kovra Style) */}
       <AdminSidebar

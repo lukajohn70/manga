@@ -244,9 +244,17 @@ export default function AdminHubPage() {
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-white/80 mb-1.5">
-                  Admin Password
-                </label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="block text-xs font-semibold text-white/80">
+                    Admin Password
+                  </label>
+                  <Link
+                    href="/admin/login?mode=reset"
+                    className="text-[11px] font-semibold text-[#D9A441] hover:underline no-underline"
+                  >
+                    Forgot / Reset Password?
+                  </Link>
+                </div>
                 <input
                   type="password"
                   required

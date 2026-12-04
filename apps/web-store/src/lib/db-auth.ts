@@ -395,7 +395,8 @@ export async function registerDbUser(input: {
  * Creates an expiring, single-use password reset link token.
  */
 export async function createDbPasswordReset(
-  email: string
+  email: string,
+  portal: 'account' | 'admin' | 'merchant' = 'account'
 ): Promise<{ success: boolean; token?: string; expiresAt?: Date; message: string }> {
   try {
     const cleanEmail = (email || '').toLowerCase().trim();
@@ -437,7 +438,7 @@ export async function createDbPasswordReset(
     }
 
     // Dispatch branded password reset email via Manga mailing service
-    await sendPasswordResetEmail(cleanEmail, token).catch((mailErr) => {
+    await sendPasswordResetEmail(cleanEmail, token, portal).catch((mailErr) => {
       console.warn('[DB Auth] Password reset email dispatch note:', mailErr.message);
     });
 

@@ -94,7 +94,13 @@ export async function POST(request: Request) {
         );
       }
 
-      const res = await createDbPasswordReset(body.email);
+      const portal =
+        body.portal === 'admin'
+          ? 'admin'
+          : body.portal === 'merchant'
+          ? 'merchant'
+          : 'account';
+      const res = await createDbPasswordReset(body.email, portal);
       return NextResponse.json({
         success: true,
         message: res.message,

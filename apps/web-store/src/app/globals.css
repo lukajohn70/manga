@@ -344,14 +344,22 @@ img, video, canvas, svg {
   width: 860px;
   max-width: 100%;
   min-height: 540px;
-  transition: all 0.3s ease;
+  transition: box-shadow 250ms var(--ease-out), border-color 250ms var(--ease-out);
+}
+
+.auth-container--dark {
+  background-color: #181715;
+  border-color: rgba(255, 255, 255, 0.14);
+  box-shadow: 0 24px 48px -14px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  color: #f8f6f2;
 }
 
 .auth-form-container {
   position: absolute;
   top: 0;
   height: 100%;
-  transition: all 0.6s cubic-bezier(0.65, 0, 0.35, 1);
+  transition: transform 0.6s var(--ease-in-out), opacity 0.6s var(--ease-in-out);
+  will-change: transform, opacity;
 }
 
 .auth-form-container form {
@@ -364,6 +372,10 @@ img, video, canvas, svg {
   height: 100%;
   text-align: center;
   overflow-y: auto;
+}
+
+.auth-container--dark .auth-form-container form {
+  background-color: #181715;
 }
 
 /* Sign In Panel (Default Left) */
@@ -380,7 +392,7 @@ img, video, canvas, svg {
   pointer-events: none;
 }
 
-/* Sign Up Panel (Hidden Initially, Slides Right) */
+/* Sign Up / Admin Reset Panel (Hidden Initially, Slides Right) */
 .auth-sign-up {
   left: 0;
   width: 50%;
@@ -395,6 +407,32 @@ img, video, canvas, svg {
   z-index: 5;
   pointer-events: auto;
   animation: authMove 0.6s;
+}
+
+@keyframes authMove {
+  0%, 49.99% {
+    opacity: 0;
+    z-index: 1;
+  }
+  50%, 100% {
+    opacity: 1;
+    z-index: 5;
+  }
+}
+
+.auth-step-panel {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity 220ms var(--ease-out), transform 220ms var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(8px);
+  }
 }
 
 /* Social Login Icons */
@@ -415,15 +453,21 @@ img, video, canvas, svg {
   background-color: #FAF7F2;
   color: #1D1917;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: transform var(--duration-fast) var(--ease-out), background-color var(--duration-fast) ease, border-color var(--duration-fast) ease, color var(--duration-fast) ease;
   text-decoration: none;
 }
 
-.auth-social-btn:hover {
-  border-color: #B5532E;
-  background-color: rgba(181, 83, 46, 0.1);
-  color: #B5532E;
-  transform: translateY(-1px);
+.auth-social-btn:active {
+  transform: scale(0.96);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .auth-social-btn:hover {
+    border-color: #B5532E;
+    background-color: rgba(181, 83, 46, 0.1);
+    color: #B5532E;
+    transform: translateY(-1px);
+  }
 }
 
 /* Sliding Terracotta/Clay Toggle Container */
@@ -434,7 +478,8 @@ img, video, canvas, svg {
   width: 50%;
   height: 100%;
   overflow: hidden;
-  transition: all 0.6s cubic-bezier(0.65, 0, 0.35, 1);
+  transition: transform 0.6s var(--ease-in-out), border-radius 0.6s var(--ease-in-out);
+  will-change: transform;
   border-radius: 140px 0 0 90px;
   z-index: 100;
 }
@@ -453,7 +498,8 @@ img, video, canvas, svg {
   left: -100%;
   width: 200%;
   transform: translateX(0);
-  transition: all 0.6s cubic-bezier(0.65, 0, 0.35, 1);
+  transition: transform 0.6s var(--ease-in-out);
+  will-change: transform;
   box-shadow: inset 0 0 50px rgba(0, 0, 0, 0.25);
 }
 
@@ -473,7 +519,7 @@ img, video, canvas, svg {
   text-align: center;
   top: 0;
   transform: translateX(0);
-  transition: all 0.6s cubic-bezier(0.65, 0, 0.35, 1);
+  transition: transform 0.6s var(--ease-in-out), opacity 0.35s var(--ease-out);
 }
 
 .auth-toggle-panel h1 {
@@ -503,29 +549,43 @@ img, video, canvas, svg {
   padding: 10px 32px;
   border-radius: 10px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: transform var(--duration-fast) var(--ease-out), background-color var(--duration-fast) ease;
 }
 
-.auth-toggle-panel button.ghost-btn:hover {
-  background-color: rgba(255, 255, 255, 0.15);
-  transform: translateY(-1px);
+.auth-toggle-panel button.ghost-btn:active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .auth-toggle-panel button.ghost-btn:hover {
+    background-color: rgba(255, 255, 255, 0.15);
+    transform: translateY(-1px);
+  }
 }
 
 .auth-toggle-left {
   transform: translateX(-200%);
+  opacity: 0;
+  pointer-events: none;
 }
 
 .auth-container.active .auth-toggle-left {
   transform: translateX(0);
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .auth-toggle-right {
   right: 0;
   transform: translateX(0);
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .auth-container.active .auth-toggle-right {
   transform: translateX(200%);
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* Inputs & Links in Auth Form */
@@ -544,7 +604,7 @@ img, video, canvas, svg {
   color: #1D1917;
   font-size: 13px;
   outline: none;
-  transition: all 0.2s ease;
+  transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease, background-color var(--duration-fast) ease;
   font-family: inherit;
 }
 
@@ -552,6 +612,22 @@ img, video, canvas, svg {
   border-color: #B5532E;
   box-shadow: 0 0 0 3px rgba(181, 83, 46, 0.15);
   background-color: #ffffff;
+}
+
+.auth-container--dark .auth-input {
+  border-color: rgba(255, 255, 255, 0.14);
+  background-color: #131210;
+  color: #f8f6f2;
+}
+
+.auth-container--dark .auth-input::placeholder {
+  color: rgba(255, 255, 255, 0.38);
+}
+
+.auth-container--dark .auth-input:focus {
+  border-color: #D9A441;
+  box-shadow: 0 0 0 3px rgba(217, 164, 65, 0.18);
+  background-color: #1c1a17;
 }
 
 .auth-submit-btn {
@@ -566,19 +642,48 @@ img, video, canvas, svg {
   letter-spacing: 0.03em;
   cursor: pointer;
   margin-top: 10px;
-  transition: all 0.2s ease;
+  transition: transform var(--duration-fast) var(--ease-out), background-color var(--duration-fast) ease;
   box-shadow: 0 2px 6px rgba(181, 83, 46, 0.25);
 }
 
-.auth-submit-btn:hover {
-  background-color: #9E4321;
-  transform: translateY(-1px);
+.auth-submit-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .auth-submit-btn:hover:not(:disabled) {
+    background-color: #9E4321;
+    transform: translateY(-1px);
+  }
 }
 
 .auth-submit-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
   transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-toggle-left {
+    left: 50%;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+  .auth-container.active .auth-toggle-left {
+    opacity: 1 !important;
+    pointer-events: auto !important;
+  }
+  .auth-toggle-right {
+    opacity: 1 !important;
+    pointer-events: auto !important;
+  }
+  .auth-container.active .auth-toggle-right {
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+  .auth-container.active .auth-sign-up {
+    animation: none !important;
+  }
 }
 
 /* Mobile responsive */

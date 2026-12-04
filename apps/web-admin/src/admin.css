@@ -2,6 +2,10 @@
 
 :root,
 [data-theme="dark"] {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --duration-fast: 160ms;
+  --duration-ui: 220ms;
   --color-scheme: dark;
   --bg-app: #0e0d0c;
   --bg-sidebar: #131211;
@@ -504,14 +508,15 @@ input[type="checkbox"]:checked::after {
   width: 840px;
   max-width: 100%;
   min-height: 540px;
-  transition: all 0.3s ease;
+  transition: box-shadow 250ms var(--ease-out), border-color 250ms var(--ease-out);
 }
 
 .auth-form-container {
   position: absolute;
   top: 0;
   height: 100%;
-  transition: all 0.6s cubic-bezier(0.65, 0, 0.35, 1);
+  transition: transform 0.6s var(--ease-in-out), opacity 0.6s var(--ease-in-out);
+  will-change: transform, opacity;
 }
 
 .auth-form-container form {
@@ -540,7 +545,7 @@ input[type="checkbox"]:checked::after {
   pointer-events: none;
 }
 
-/* Sign Up Panel (Hidden Initially, Slides Right) */
+/* Sign Up / Reset Panel (Hidden Initially, Slides Right) */
 .auth-sign-up {
   left: 0;
   width: 50%;
@@ -568,6 +573,21 @@ input[type="checkbox"]:checked::after {
   }
 }
 
+.auth-step-panel {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  opacity: 1;
+  transform: translateY(0);
+  transition: opacity var(--duration-ui) var(--ease-out), transform var(--duration-ui) var(--ease-out);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+
 /* Social Login Icons */
 .auth-social-icons {
   margin: 14px 0 12px;
@@ -586,15 +606,21 @@ input[type="checkbox"]:checked::after {
   background-color: var(--bg-well);
   color: var(--text-primary);
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: transform var(--duration-fast) var(--ease-out), background-color var(--duration-fast) ease, border-color var(--duration-fast) ease, color var(--duration-fast) ease;
   text-decoration: none;
 }
 
-.auth-social-btn:hover {
-  border-color: var(--accent-primary);
-  background-color: var(--accent-primary-glow);
-  color: var(--accent-primary);
-  transform: translateY(-1px);
+.auth-social-btn:active {
+  transform: scale(0.96);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .auth-social-btn:hover {
+    border-color: var(--accent-primary);
+    background-color: var(--accent-primary-glow);
+    color: var(--accent-primary);
+    transform: translateY(-1px);
+  }
 }
 
 /* Sliding Terracotta/Clay Toggle Container */
@@ -605,7 +631,8 @@ input[type="checkbox"]:checked::after {
   width: 50%;
   height: 100%;
   overflow: hidden;
-  transition: all 0.6s cubic-bezier(0.65, 0, 0.35, 1);
+  transition: transform 0.6s var(--ease-in-out), border-radius 0.6s var(--ease-in-out);
+  will-change: transform;
   border-radius: 140px 0 0 90px;
   z-index: 100;
 }
@@ -624,7 +651,8 @@ input[type="checkbox"]:checked::after {
   left: -100%;
   width: 200%;
   transform: translateX(0);
-  transition: all 0.6s cubic-bezier(0.65, 0, 0.35, 1);
+  transition: transform 0.6s var(--ease-in-out);
+  will-change: transform;
   box-shadow: inset 0 0 50px rgba(0, 0, 0, 0.25);
 }
 
@@ -644,7 +672,7 @@ input[type="checkbox"]:checked::after {
   text-align: center;
   top: 0;
   transform: translateX(0);
-  transition: all 0.6s cubic-bezier(0.65, 0, 0.35, 1);
+  transition: transform 0.6s var(--ease-in-out), opacity 0.35s var(--ease-out);
 }
 
 .auth-toggle-panel h1 {
@@ -674,29 +702,43 @@ input[type="checkbox"]:checked::after {
   padding: 10px 32px;
   border-radius: 10px;
   cursor: pointer;
-  transition: all 0.2s ease;
+  transition: transform var(--duration-fast) var(--ease-out), background-color var(--duration-fast) ease;
 }
 
-.auth-toggle-panel button.ghost-btn:hover {
-  background-color: rgba(255, 255, 255, 0.15);
-  transform: translateY(-1px);
+.auth-toggle-panel button.ghost-btn:active {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .auth-toggle-panel button.ghost-btn:hover {
+    background-color: rgba(255, 255, 255, 0.15);
+    transform: translateY(-1px);
+  }
 }
 
 .auth-toggle-left {
   transform: translateX(-200%);
+  opacity: 0;
+  pointer-events: none;
 }
 
 .auth-container.active .auth-toggle-left {
   transform: translateX(0);
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .auth-toggle-right {
   right: 0;
   transform: translateX(0);
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .auth-container.active .auth-toggle-right {
   transform: translateX(200%);
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* Inputs & Links in Auth Form */
@@ -715,7 +757,7 @@ input[type="checkbox"]:checked::after {
   color: var(--text-primary);
   font-size: 13px;
   outline: none;
-  transition: all 0.2s ease;
+  transition: border-color var(--duration-fast) ease, box-shadow var(--duration-fast) ease, background-color var(--duration-fast) ease;
   font-family: inherit;
 }
 
@@ -737,19 +779,59 @@ input[type="checkbox"]:checked::after {
   letter-spacing: 0.03em;
   cursor: pointer;
   margin-top: 10px;
-  transition: all 0.2s ease;
+  transition: transform var(--duration-fast) var(--ease-out), background-color var(--duration-fast) ease;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
 }
 
-.auth-submit-btn:hover {
-  background-color: var(--accent-primary-hover);
-  transform: translateY(-1px);
+.auth-submit-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .auth-submit-btn:hover:not(:disabled) {
+    background-color: var(--accent-primary-hover);
+    transform: translateY(-1px);
+  }
 }
 
 .auth-submit-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
   transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-form-container,
+  .auth-toggle-container,
+  .auth-toggle,
+  .auth-toggle-panel,
+  .auth-step-panel,
+  .auth-social-btn,
+  .auth-submit-btn {
+    transition-property: opacity, background-color, border-color, color !important;
+    transition-duration: 150ms !important;
+    transform: none !important;
+  }
+  .auth-container.active .auth-sign-up {
+    animation: none !important;
+  }
+  .auth-toggle-left {
+    left: 50%;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
+  .auth-container.active .auth-toggle-left {
+    opacity: 1 !important;
+    pointer-events: auto !important;
+  }
+  .auth-toggle-right {
+    opacity: 1 !important;
+    pointer-events: auto !important;
+  }
+  .auth-container.active .auth-toggle-right {
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
 }
 
 /* Mobile responsive */

@@ -317,4 +317,39 @@ describe('Milestone 6: Real Authentication, 2FA & Role-Based Access Control', ()
       expect(() => rolesGuard.canActivate(context)).toThrow(UnauthorizedException);
     });
   });
+
+  describe('6.7 Admin Password Reset Flow', () => {
+    it('issues a single-use reset code for an ADMIN and updates password hash', async () => {
+      const reqRes = await authService.requestPasswordReset('admin@manga.ng', 'ADMIN');
+      expect(reqRes.success).toBe(true);
+      expect(reqRes.testResetCode).toMatch(/^\d{6}$/);
+
+      const resetRes = await authService.resetPassword(
+        'admin@manga.ng',
+        reqRes.testResetCode!,
+        'NewAdminPass99!'
+      );
+      expect(resetRes.success).toBe(true);
+
+      // Old password should now fail
+      await expect(
+        authService.login('admin@manga.ng', 'AdminPass123!', 'ADMIN')
+      ).rejects.toThrow(UnauthorizedException);
+
+      // New password should succeed
+      const challenge = await authService.login('admin@manga.ng', 'NewAdminPass99!', 'ADMIN');
+      expect(challenge.require2fa).toBe(true);
+
+      // Reusing the same reset code must fail
+      await expect(
+        authService.resetPassword('admin@manga.ng', reqRes.testResetCode!, 'AnotherPass88!')
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('does not issue reset code when requestedRole mismatches account role', async () => {
+      const res = await authService.requestPasswordReset('buyer@manga.ng', 'ADMIN');
+      expect(res.success).toBe(true);
+      expect(res.testResetCode).toBeUndefined();
+    });
+  });
 });

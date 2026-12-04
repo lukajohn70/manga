@@ -33,6 +33,17 @@ export class RegisterDto {
   role?: UserRole;
 }
 
+export class ForgotPasswordDto {
+  email!: string;
+  requestedRole?: UserRole;
+}
+
+export class ResetPasswordDto {
+  email!: string;
+  code!: string;
+  newPassword!: string;
+}
+
 @Controller('v1/auth')
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
@@ -81,6 +92,28 @@ export class AuthController {
       throw new BadRequestException('Name, email, and password are required for registration.');
     }
     return await this.authService.register(body.name, body.email, body.password, body.role);
+  }
+
+  /**
+   * Request a single-use password reset code for an account
+   */
+  @Post('forgot-password')
+  public async forgotPassword(@Body() body: ForgotPasswordDto) {
+    if (!body || !body.email) {
+      throw new BadRequestException('Email address is required.');
+    }
+    return await this.authService.requestPasswordReset(body.email, body.requestedRole);
+  }
+
+  /**
+   * Reset password using the single-use verification code
+   */
+  @Post('reset-password')
+  public async resetPassword(@Body() body: ResetPasswordDto) {
+    if (!body || !body.email || !body.code || !body.newPassword) {
+      throw new BadRequestException('Email, reset code, and new password are required.');
+    }
+    return await this.authService.resetPassword(body.email, body.code, body.newPassword);
   }
 
   /**

@@ -310,9 +310,19 @@ export async function sendVerificationOtpEmail(to: string, otp: string) {
 /**
  * 2. Sends Password Reset Link & Token
  */
-export async function sendPasswordResetEmail(to: string, token: string) {
+export async function sendPasswordResetEmail(
+  to: string,
+  token: string,
+  portal: 'account' | 'admin' | 'merchant' = 'account'
+) {
   const baseUrl = process.env.NEXT_PUBLIC_STORE_URL || 'https://manga.jlm.com.ng';
-  const resetUrl = `${baseUrl}/account/login?token=${encodeURIComponent(token)}&email=${encodeURIComponent(to)}`;
+  const loginPath =
+    portal === 'admin'
+      ? '/admin/login'
+      : portal === 'merchant'
+      ? '/merchant/login'
+      : '/account/login';
+  const resetUrl = `${baseUrl}${loginPath}?token=${encodeURIComponent(token)}&email=${encodeURIComponent(to)}`;
   const template = renderPasswordResetEmailTemplate(resetUrl, to, token);
   return sendEmail({
     to,

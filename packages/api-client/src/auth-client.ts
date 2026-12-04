@@ -180,6 +180,8 @@ export function verifyTotp(secret: string, candidate: string, windowSteps = 1): 
 
 export class AuthClient {
   private baseUrl: string;
+  private offlinePasswordOverrides: Map<string, string> = new Map();
+  private offlineResetCodes: Map<string, { code: string; expiresAt: number; used: boolean }> = new Map();
 
   constructor(baseUrl: string = 'http://localhost:3003') {
     this.baseUrl = baseUrl.replace(/\/$/, '');
@@ -252,7 +254,8 @@ export class AuthClient {
         throw new Error('Invalid email or password.');
       }
     } else {
-      if (foundAcc.pass !== password) {
+      const expectedPass = this.offlinePasswordOverrides.get(normalized) ?? foundAcc.pass;
+      if (expectedPass !== password) {
         throw new Error('Invalid email or password.');
       }
     }
@@ -374,5 +377,111 @@ export class AuthClient {
     } catch (err: any) {
       throw new Error(err.message || '2FA verification failed.');
     }
+  }
+
+  /**
+   * Requests a single-use password reset verification code
+   */
+  public async requestPasswordReset(
+    email: string,
+    requestedRole?: UserRole
+  ): Promise<{ success: boolean; message: string; testResetCode?: string }> {
+    const normalized = (email || '').trim().toLowerCase();
+    if (!normalized) {
+      throw new Error('Please enter your administrator email address.');
+    }
+
+    try {
+      const res = await fetch(`${this.baseUrl}/v1/auth/forgot-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalized, requestedRole }),
+      });
+
+      if (res.ok) {
+        return (await res.json()) as { success: boolean; message: string; testResetCode?: string };
+      }
+
+      const data = (await res.json().catch(() => ({}))) as any;
+      if (res.status >= 400 && res.status < 500) {
+        throw new Error(data?.message || 'Unable to process password reset request.');
+      }
+    } catch (apiErr: any) {
+      if (apiErr.message && apiErr.message.includes('Unable to process')) {
+        throw apiErr;
+      }
+      // Fallback to local/offline reset engine if API server is unreachable
+    }
+
+    const code = Math.floor(100000 + Math.random() * 900000).toString();
+    this.offlineResetCodes.set(normalized, {
+      code,
+      expiresAt: Date.now() + 15 * 60 * 1000,
+      used: false,
+    });
+
+    return {
+      success: true,
+      message: `A 6-digit reset verification code has been dispatched to ${normalized}.`,
+      testResetCode: code,
+    };
+  }
+
+  /**
+   * Confirms a password reset using the verification code and new password
+   */
+  public async resetPassword(
+    email: string,
+    code: string,
+    newPassword: string
+  ): Promise<{ success: boolean; message: string }> {
+    const normalized = (email || '').trim().toLowerCase();
+    const cleanCode = (code || '').trim();
+    if (!normalized || !cleanCode || !newPassword) {
+      throw new Error('Email, verification code, and new password are required.');
+    }
+
+    if (newPassword.length < 8 || !/[a-zA-Z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+      throw new Error('Password must be at least 8 characters and include both letters and numbers.');
+    }
+
+    try {
+      const res = await fetch(`${this.baseUrl}/v1/auth/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: normalized, code: cleanCode, newPassword }),
+      });
+
+      if (res.ok) {
+        return (await res.json()) as { success: boolean; message: string };
+      }
+
+      const data = (await res.json().catch(() => ({}))) as any;
+      if (res.status >= 400 && res.status < 500) {
+        throw new Error(data?.message || 'Invalid or expired password reset code.');
+      }
+    } catch (apiErr: any) {
+      if (
+        apiErr.message &&
+        (apiErr.message.includes('Invalid or expired') ||
+          apiErr.message.includes('Password must be'))
+      ) {
+        throw apiErr;
+      }
+      // Fallback to local/offline reset engine if API server is unreachable
+    }
+
+    const record = this.offlineResetCodes.get(normalized);
+    if (!record || record.used || record.expiresAt < Date.now() || record.code !== cleanCode) {
+      throw new Error('Invalid or expired password reset code.');
+    }
+
+    record.used = true;
+    this.offlinePasswordOverrides.set(normalized, newPassword);
+
+    return {
+      success: true,
+      message: 'Password updated successfully. You can now sign in with your new password.',
+    };
   }
 }

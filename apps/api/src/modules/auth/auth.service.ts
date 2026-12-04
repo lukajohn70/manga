@@ -55,6 +55,10 @@ export interface LoginSuccessResult {
 export class AuthService {
   private readonly jwtSecret: string;
   private readonly users: Map<string, InternalUser> = new Map();
+  private readonly resetTokens: Map<
+    string,
+    { email: string; code: string; expiresAt: number; used: boolean }
+  > = new Map();
 
   constructor(public readonly emailOtpService: EmailOtpService) {
     this.jwtSecret = process.env.JWT_SECRET || 'manga-platform-secret-key-2026-v1';
@@ -328,6 +332,80 @@ export class AuthService {
       },
       totpSecret,
       otpAuthUrl: getOtpAuthUrl(newUser.email, totpSecret),
+    };
+  }
+
+  /**
+   * Initiates a time-limited, single-use password reset code for an account
+   */
+  public async requestPasswordReset(
+    email: string,
+    requestedRole?: UserRole
+  ): Promise<{ success: boolean; message: string; testResetCode?: string }> {
+    const normalizedEmail = (email || '').trim().toLowerCase();
+    if (!normalizedEmail) {
+      throw new BadRequestException('Email address is required.');
+    }
+
+    const user = this.users.get(normalizedEmail);
+    if (!user || (requestedRole && user.role !== requestedRole)) {
+      return {
+        success: true,
+        message: 'If a matching account exists, a password reset verification code has been dispatched.',
+      };
+    }
+
+    const code = (100000 + (crypto.randomBytes(4).readUInt32BE(0) % 900000)).toString();
+    this.resetTokens.set(normalizedEmail, {
+      email: normalizedEmail,
+      code,
+      expiresAt: Date.now() + 15 * 60 * 1000,
+      used: false,
+    });
+
+    return {
+      success: true,
+      message: `A 6-digit password reset code has been dispatched to ${normalizedEmail}.`,
+      testResetCode: process.env.NODE_ENV !== 'production' ? code : undefined,
+    };
+  }
+
+  /**
+   * Verifies a single-use reset code and updates the user's password hash
+   */
+  public async resetPassword(
+    email: string,
+    code: string,
+    newPassword: string
+  ): Promise<{ success: boolean; message: string }> {
+    const normalizedEmail = (email || '').trim().toLowerCase();
+    const cleanCode = (code || '').trim();
+    if (!normalizedEmail || !cleanCode || !newPassword) {
+      throw new BadRequestException('Email, reset code, and new password are required.');
+    }
+
+    if (newPassword.length < 8 || !/[a-zA-Z]/.test(newPassword) || !/[0-9]/.test(newPassword)) {
+      throw new BadRequestException('Password must be at least 8 characters and include both letters and numbers.');
+    }
+
+    const record = this.resetTokens.get(normalizedEmail);
+    if (!record || record.used || record.expiresAt < Date.now() || record.code !== cleanCode) {
+      throw new UnauthorizedException('Invalid or expired password reset code.');
+    }
+
+    const user = this.users.get(normalizedEmail);
+    if (!user) {
+      throw new UnauthorizedException('Account not found for password reset.');
+    }
+
+    const salt = crypto.randomBytes(16).toString('hex');
+    user.salt = salt;
+    user.passwordHash = this.hashPassword(newPassword, salt);
+    record.used = true;
+
+    return {
+      success: true,
+      message: 'Administrator password updated successfully. You can now sign in.',
     };
   }
 

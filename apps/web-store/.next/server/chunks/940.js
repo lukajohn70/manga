@@ -209,7 +209,7 @@ ${a.text}
 
 Your 6-digit verification code is: ${a}
 
-This code is valid for 15 minutes. If you did not request this code, please ignore this email.`}}(b,a);return r({to:a,subject:c.subject,html:c.html,text:c.text})}async function t(a,b){var c,d,e;let f=(c=`https://manga.jlm.com.ng/account/login?token=${encodeURIComponent(b)}&email=${encodeURIComponent(a)}`,d=a,e=b,{subject:"Reset your Manga Marketsquare password",html:j("Password Reset Request",`
+This code is valid for 15 minutes. If you did not request this code, please ignore this email.`}}(b,a);return r({to:a,subject:c.subject,html:c.html,text:c.text})}async function t(a,b,c="account"){var d,e,f;let g=(d=`https://manga.jlm.com.ng${"admin"===c?"/admin/login":"merchant"===c?"/merchant/login":"/account/login"}?token=${encodeURIComponent(b)}&email=${encodeURIComponent(a)}`,e=a,f=b,{subject:"Reset your Manga Marketsquare password",html:j("Password Reset Request",`
       <div style="margin-bottom: 20px;">
         <span class="badge" style="background: #FEF7ED; color: #B5532E; border: 1px solid #F3E2CB;">
           Account Security
@@ -218,18 +218,18 @@ This code is valid for 15 minutes. If you did not request this code, please igno
       <h2 class="heading">Reset Your Password</h2>
       <p>Hello,</p>
       <p>
-        We received a request to reset the password for your Manga account associated with <strong>${d}</strong>.
+        We received a request to reset the password for your Manga account associated with <strong>${e}</strong>.
       </p>
       <p>Click the button below to set a new password. This link is single-use and valid for <strong>15 minutes</strong>:</p>
 
       <div style="text-align: center; margin: 28px 0;">
-        <a href="${c}" class="btn">Reset Password &rarr;</a>
+        <a href="${d}" class="btn">Reset Password &rarr;</a>
       </div>
 
       <div style="background: #FAF6F0; border-radius: 12px; padding: 14px; font-size: 12px; color: #6B5E57; word-break: break-all;">
         <p style="margin: 0 0 6px 0; font-weight: bold; color: #2A2320;">Direct Link / Manual Token:</p>
-        <p style="margin: 0 0 6px 0;">Token: <code style="font-family: monospace; font-weight: bold; color: #B5532E;">${e}</code></p>
-        <p style="margin: 0;"><a href="${c}" style="color: #B5532E;">${c}</a></p>
+        <p style="margin: 0 0 6px 0;">Token: <code style="font-family: monospace; font-weight: bold; color: #B5532E;">${f}</code></p>
+        <p style="margin: 0;"><a href="${d}" style="color: #B5532E;">${d}</a></p>
       </div>
 
       <p style="font-size: 12px; color: #8C8279; margin-top: 24px;">
@@ -237,11 +237,11 @@ This code is valid for 15 minutes. If you did not request this code, please igno
       </p>
     `),text:`MANGA MARKETSQUARE - Password Reset
 
-Reset your password here: ${c}
+Reset your password here: ${d}
 
-Reset Token: ${e}
+Reset Token: ${f}
 
-This link is valid for 15 minutes. If you did not make this request, please ignore this email.`});return r({to:a,subject:f.subject,html:f.html,text:f.text})}async function u(a){let b=`https://manga.jlm.com.ng/track-order?ref=${encodeURIComponent(a.orderNumber)}`,c=function(a){let b=`Order Confirmed: ${a.orderNumber} — Manga Marketsquare`,c=Number(a.totalAmount).toLocaleString("en-NG",{style:"currency",currency:"NGN",maximumFractionDigits:0}),d=a.items.map(a=>`
+This link is valid for 15 minutes. If you did not make this request, please ignore this email.`});return r({to:a,subject:g.subject,html:g.html,text:g.text})}async function u(a){let b=`https://manga.jlm.com.ng/track-order?ref=${encodeURIComponent(a.orderNumber)}`,c=function(a){let b=`Order Confirmed: ${a.orderNumber} — Manga Marketsquare`,c=Number(a.totalAmount).toLocaleString("en-NG",{style:"currency",currency:"NGN",maximumFractionDigits:0}),d=a.items.map(a=>`
         <tr>
           <td><strong>${a.title}</strong></td>
           <td style="text-align: center;">${a.quantity}</td>
