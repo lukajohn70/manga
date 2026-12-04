@@ -340,6 +340,8 @@ img, video, canvas, svg {
   border-radius: 28px;
   box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.12), 0 0 1px 1px rgba(0, 0, 0, 0.05);
   position: relative;
+  isolation: isolate;
+  z-index: 1;
   overflow: hidden;
   width: 860px;
   max-width: 100%;
@@ -481,7 +483,7 @@ img, video, canvas, svg {
   transition: transform 0.6s var(--ease-in-out), border-radius 0.6s var(--ease-in-out);
   will-change: transform;
   border-radius: 140px 0 0 90px;
-  z-index: 100;
+  z-index: 20;
 }
 
 .auth-container.active .auth-toggle-container {
