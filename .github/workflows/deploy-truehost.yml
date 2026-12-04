@@ -1,0 +1,103 @@
+name: Deploy Storefront to Truehost (FTPS)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-truehost-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build & Deploy via FTPS
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.21.0
+          run_install: false
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: |
+          echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Setup pnpm cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      - name: Install Dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Storefront & Workspace Packages
+        run: pnpm turbo run build --filter=@manga/web-store
+
+      - name: Stage Production Runtime Files
+        shell: bash
+        run: |
+          rm -rf deploy-staging
+          mkdir -p deploy-staging/apps/web-store deploy-staging/tmp
+
+          cp server.js app.js package.json pnpm-lock.yaml pnpm-workspace.yaml .htaccess .env.example deploy-staging/
+
+          if [ -d public ]; then
+            cp -R public deploy-staging/
+          fi
+
+          cp apps/web-store/package.json apps/web-store/next.config.mjs deploy-staging/apps/web-store/
+          if [ -d apps/web-store/public ]; then
+            cp -R apps/web-store/public deploy-staging/apps/web-store/
+          fi
+
+          rsync -a \
+            --exclude='cache' \
+            --exclude='trace' \
+            --exclude='diagnostics' \
+            apps/web-store/.next/ deploy-staging/apps/web-store/.next/
+
+          if [ -d packages ]; then
+            rsync -a \
+              --exclude='node_modules' \
+              --exclude='.turbo' \
+              packages/ deploy-staging/packages/
+          fi
+
+          # Touch Passenger restart trigger so CloudLinux respawns workers cleanly
+          printf "deploy %s %s\n" "${GITHUB_SHA}" "$(date -u +%FT%TZ)" > deploy-staging/tmp/restart.txt
+
+      - name: Sync to Truehost via FTPS
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          port: 21
+          security: loose
+          local-dir: ./deploy-staging/
+          server-dir: ${{ secrets.FTP_SERVER_DIR || '/' }}
+          exclude: |
+            **/.git*
+            **/.git/**
+            **/.env
+            **/.env.*
+            **/node_modules
+            **/node_modules/**
+            **/.well-known/**
+            **/cgi-bin/**
+            **/*.log
