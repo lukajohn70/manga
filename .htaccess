@@ -1,33 +1,43 @@
-# DO NOT REMOVE. CLOUDLINUX PASSENGER CONFIGURATION BEGIN
-PassengerAppRoot "/home/gwylvxeo/manga.jlm.com.ng"
-PassengerBaseURI "/"
-PassengerNodejs "/home/gwylvxeo/nodevenv/manga.jlm.com.ng/20/bin/node"
-PassengerAppType node
-PassengerStartupFile server.js
-# DO NOT REMOVE. CLOUDLINUX PASSENGER CONFIGURATION END
-
 # ==============================================================================
-# MANGA MARKETSQUARE — LiteSpeed / Apache Web Server Configuration
+# MANGA MARKETSQUARE — Apache / LiteSpeed PHP + Static Storefront Configuration
 # ==============================================================================
 
-# Disable directory browsing
 Options -Indexes
+DirectoryIndex index.html index.php
 
-# Force HTTPS everywhere
 <IfModule mod_rewrite.c>
     RewriteEngine On
+
+    # Force HTTPS everywhere
     RewriteCond %{HTTPS} off
     RewriteCond %{HTTP:X-Forwarded-Proto} !https
     RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+    # Protect hidden files (.env, .git, etc.)
+    RewriteRule (^|/)\. - [F,L]
+
+    # Block direct external access to Laravel internals
+    RewriteRule ^laravel-api/(?!public/index\.php$) - [F,L]
+
+    # Route all /api/* endpoints to Laravel backend
+    RewriteRule ^api(/.*)?$ laravel-api/public/index.php [L,QSA]
+
+    # Dynamic product detail route fallback for static export
+    RewriteCond %{REQUEST_FILENAME} !-f
+    RewriteCond %{REQUEST_FILENAME} !-d
+    RewriteRule ^product/([^/]+)/?$ /product/index/index.html [L]
 </IfModule>
 
-# Security & CORS Headers
+# Security Headers
 <IfModule mod_headers.c>
+    Header set X-DNS-Prefetch-Control "on"
     Header set X-Content-Type-Options "nosniff"
     Header set X-Frame-Options "SAMEORIGIN"
     Header set X-XSS-Protection "1; mode=block"
     Header set Referrer-Policy "strict-origin-when-cross-origin"
     Header always set Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"
+    Header set Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:; img-src 'self' data: blob: https://images.unsplash.com https://assets.paystack.com; connect-src 'self' https:; frame-ancestors 'self';"
+    Header set Permissions-Policy "camera=(), microphone=(), geolocation=()"
     Header unset X-Powered-By
 </IfModule>
 

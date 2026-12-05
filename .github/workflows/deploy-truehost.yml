@@ -1,4 +1,4 @@
-name: Deploy Storefront to Truehost (FTPS)
+name: Deploy Storefront & Laravel API to Truehost (FTPS)
 
 on:
   push:
@@ -16,6 +16,20 @@ jobs:
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+
+      - name: Setup PHP 8.2 & Composer
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_pgsql, pgsql, sodium, mbstring, openssl, fileinfo
+          tools: composer:v2
+
+      - name: Install & Test Laravel Backend
+        working-directory: apps/laravel-api
+        run: |
+          composer install --no-interaction --prefer-dist --optimize-autoloader
+          php artisan test
+          composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -41,44 +55,46 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-pnpm-store-
 
-      - name: Install Dependencies
+      - name: Install Frontend Dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build Storefront & Workspace Packages
-        run: pnpm turbo run build --filter=@manga/web-store
+      - name: Build Workspace Dependencies & Static Storefront
+        run: |
+          pnpm turbo run build --filter=@manga/web-store^...
+          pnpm --filter @manga/web-store build:static
 
-      - name: Stage Production Runtime Files
+      - name: Stage Static Frontend & Laravel Runtime
         shell: bash
         run: |
           rm -rf deploy-staging
-          mkdir -p deploy-staging/apps/web-store deploy-staging/tmp
+          mkdir -p deploy-staging/laravel-api
 
-          cp server.js app.js package.json pnpm-lock.yaml pnpm-workspace.yaml .htaccess .env.example deploy-staging/
+          # 1. Static React/Next.js frontend at web root
+          cp -R apps/web-store/out/. deploy-staging/
 
-          if [ -d public ]; then
-            cp -R public deploy-staging/
-          fi
+          # 2. Apache / LiteSpeed PHP + SPA rewrite rules
+          cp .htaccess deploy-staging/.htaccess
 
-          cp apps/web-store/package.json apps/web-store/next.config.mjs deploy-staging/apps/web-store/
-          if [ -d apps/web-store/public ]; then
-            cp -R apps/web-store/public deploy-staging/apps/web-store/
-          fi
-
+          # 3. Laravel PHP backend
           rsync -a \
-            --exclude='cache' \
-            --exclude='trace' \
-            --exclude='diagnostics' \
-            apps/web-store/.next/ deploy-staging/apps/web-store/.next/
+            --exclude='.env' \
+            --exclude='.git' \
+            --exclude='tests' \
+            --exclude='node_modules' \
+            --exclude='database/database.sqlite' \
+            --exclude='storage/logs/*.log' \
+            --exclude='storage/framework/cache/data/*' \
+            --exclude='storage/framework/sessions/*' \
+            --exclude='storage/framework/views/*' \
+            apps/laravel-api/ deploy-staging/laravel-api/
 
-          if [ -d packages ]; then
-            rsync -a \
-              --exclude='node_modules' \
-              --exclude='.turbo' \
-              packages/ deploy-staging/packages/
-          fi
-
-          # Touch Passenger restart trigger so CloudLinux respawns workers cleanly
-          printf "deploy %s %s\n" "${GITHUB_SHA}" "$(date -u +%FT%TZ)" > deploy-staging/tmp/restart.txt
+          mkdir -p \
+            deploy-staging/laravel-api/storage/app/public \
+            deploy-staging/laravel-api/storage/framework/cache/data \
+            deploy-staging/laravel-api/storage/framework/sessions \
+            deploy-staging/laravel-api/storage/framework/views \
+            deploy-staging/laravel-api/storage/logs \
+            deploy-staging/laravel-api/bootstrap/cache
 
       - name: Sync to Truehost via FTPS
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5

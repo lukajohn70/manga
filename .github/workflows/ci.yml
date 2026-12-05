@@ -49,3 +49,26 @@ jobs:
 
       - name: Build All Monorepo Packages & Apps
         run: pnpm build
+
+      - name: Build Static Storefront Export
+        run: pnpm --filter @manga/web-store build:static
+
+  verify-laravel:
+    name: Laravel PHP Backend Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup PHP 8.2 & Composer
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+          extensions: pdo_pgsql, pgsql, sodium, mbstring, openssl, fileinfo
+          tools: composer:v2
+
+      - name: Install Composer Dependencies & Run PHPUnit
+        working-directory: apps/laravel-api
+        run: |
+          composer install --no-interaction --prefer-dist --optimize-autoloader
+          php artisan test
