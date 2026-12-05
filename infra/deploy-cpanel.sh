@@ -2,11 +2,11 @@
 set -e
 
 # ==============================================================================
-# MANGA MARKETPLACE — cPanel Git Deployment Handler
+# MANGA MARKETPLACE — cPanel Git Deployment Handler (Laravel PHP + Static Storefront)
 # Domain: manga.jlm.com.ng
 # ==============================================================================
 
-echo "--- Starting cPanel Deployment for manga.jlm.com.ng ---"
+echo "--- Starting cPanel Deployment for manga.jlm.com.ng (PHP/Laravel + Static) ---"
 
 # Detect target deployment path
 if [ -n "$DEPLOYPATH" ] && [ -d "$DEPLOYPATH" ]; then
@@ -15,8 +15,6 @@ elif [ -d "$HOME/manga.jlm.com.ng" ]; then
   TARGET="$HOME/manga.jlm.com.ng"
 elif [ -d "$HOME/public_html/manga.jlm.com.ng" ]; then
   TARGET="$HOME/public_html/manga.jlm.com.ng"
-elif [ -d "$HOME/public_html/manga" ]; then
-  TARGET="$HOME/public_html/manga"
 elif [ -d "$HOME/public_html" ]; then
   TARGET="$HOME/public_html"
 else
@@ -26,66 +24,124 @@ fi
 
 echo "Deployment target directory: $TARGET"
 
-# Clean stale Next.js cache and route cache to prevent serving stale pre-rendered HTML
-echo "Clearing stale Next.js route caches..."
-rm -rf "$TARGET/apps/web-store/.next/server/route-cache"
-rm -rf "$TARGET/apps/web-store/.next/cache"
-rm -rf "$TARGET/.next/server/route-cache" 2>/dev/null || true
-rm -rf "$TARGET/.next/cache" 2>/dev/null || true
-
-# Sync repository files to the deployment target
-if command -v rsync &> /dev/null; then
-  echo "Using rsync to synchronize files..."
-  rsync -av \
-    --exclude='.git' \
-    --exclude='.cpanel.yml' \
-    --exclude='.github' \
-    --exclude='.turbo' \
-    --exclude='.next/cache' \
-    --exclude='node_modules' \
-    ./ "$TARGET/"
-
-  # Sync .next cleanly with --delete to remove obsolete hashed chunks and old HTML
-  echo "Synchronizing fresh .next artifacts..."
-  rsync -av --delete \
-    --exclude='cache' \
-    ./apps/web-store/.next/ "$TARGET/apps/web-store/.next/"
-else
-  echo "rsync not found, using cp..."
-  /bin/cp -R * "$TARGET/" 2>/dev/null || true
-  /bin/cp -f .htaccess "$TARGET/" 2>/dev/null || true
-  /bin/rm -rf "$TARGET/apps/web-store/.next"
-  /bin/cp -rf apps/web-store/.next "$TARGET/apps/web-store/" 2>/dev/null || true
+# 1. Sync static storefront build (apps/web-store/out) to document root
+if [ -d "apps/web-store/out" ]; then
+  echo "Synchronizing static storefront files..."
+  if command -v rsync &> /dev/null; then
+    rsync -av --delete \
+      --exclude='.env' \
+      --exclude='.env.*' \
+      --exclude='.htaccess' \
+      --exclude='.well-known' \
+      --exclude='cgi-bin' \
+      --exclude='laravel-api' \
+      --exclude='node_modules' \
+      --exclude='tmp' \
+      --exclude='*.log' \
+      ./apps/web-store/out/ "$TARGET/"
+  else
+    /bin/cp -rf apps/web-store/out/* "$TARGET/" 2>/dev/null || true
+  fi
 fi
 
-# Remove static index.html or index.htm so Passenger handles root traffic
-rm -f "$TARGET/index.html" "$TARGET/index.htm"
-
-# Ensure critical runtime production dependencies (like next, react, pg, and nodemailer) are installed in target
-if [ ! -d "$TARGET/node_modules/next" ] || [ ! -d "$TARGET/node_modules/pg" ] || [ ! -d "$TARGET/node_modules/nodemailer" ]; then
-  echo "Installing missing runtime dependencies (including next, pg, and nodemailer) into $TARGET..."
-  (cd "$TARGET" && npm install --omit=dev --no-audit --no-fund) || true
-fi
-
-# Ensure .htaccess has CloudLinux Passenger directives
+# 2. Deploy Apache / LiteSpeed .htaccess rules
 /bin/cp -f .htaccess "$TARGET/.htaccess" 2>/dev/null || true
 
-# Trigger Phusion Passenger reload
-mkdir -p "$TARGET/tmp"
-touch "$TARGET/tmp/restart.txt"
-
-# Kill running Node.js Passenger worker processes so Passenger immediately respawns fresh workers
-echo "Recycling Passenger Node.js worker processes..."
-pkill -f "server.js" || true
-pkill -u "$(whoami)" -f "node.*server.js" 2>/dev/null || true
-
-# Ensure .env is preserved or created from example if not already present
-if [ ! -f "$TARGET/.env" ] && [ -f "$TARGET/.env.example" ]; then
-  echo "Creating initial .env from .env.example..."
-  cp "$TARGET/.env.example" "$TARGET/.env"
+# 3. Sync Laravel PHP backend to $TARGET/laravel-api
+echo "Synchronizing Laravel PHP backend..."
+mkdir -p "$TARGET/laravel-api"
+if command -v rsync &> /dev/null; then
+  rsync -av --delete \
+    --exclude='.env' \
+    --exclude='.git' \
+    --exclude='tests' \
+    --exclude='vendor' \
+    --exclude='node_modules' \
+    --exclude='database/database.sqlite' \
+    --exclude='storage/app/.laravel_app_key' \
+    --exclude='storage/app/.manga_session_secret' \
+    --exclude='storage/logs/*' \
+    --exclude='storage/framework/cache/data/*' \
+    --exclude='storage/framework/sessions/*' \
+    --exclude='storage/framework/views/*' \
+    ./apps/laravel-api/ "$TARGET/laravel-api/"
+else
+  /bin/cp -rf apps/laravel-api/* "$TARGET/laravel-api/" 2>/dev/null || true
 fi
 
-# Maintain clean git repository working tree to prevent cPanel deployment lockups
+mkdir -p \
+  "$TARGET/laravel-api/storage/app/public" \
+  "$TARGET/laravel-api/storage/framework/cache/data" \
+  "$TARGET/laravel-api/storage/framework/sessions" \
+  "$TARGET/laravel-api/storage/framework/views" \
+  "$TARGET/laravel-api/storage/logs" \
+  "$TARGET/laravel-api/bootstrap/cache"
+
+chmod -R 755 "$TARGET/laravel-api/storage" "$TARGET/laravel-api/bootstrap/cache" 2>/dev/null || true
+
+# 4. Install / update Laravel Composer dependencies if composer.lock changed or vendor is missing
+LOCK_HASH_FILE="$TARGET/laravel-api/.composer.lock.sha256"
+NEW_LOCK_HASH=$(sha256sum apps/laravel-api/composer.lock 2>/dev/null | awk '{print $1}' || echo "")
+OLD_LOCK_HASH=$(cat "$LOCK_HASH_FILE" 2>/dev/null || echo "")
+
+if [ ! -f "$TARGET/laravel-api/vendor/autoload.php" ] || [ "$NEW_LOCK_HASH" != "$OLD_LOCK_HASH" ]; then
+  echo "Installing Laravel Composer dependencies..."
+
+  PHP_BIN=""
+  for candidate in \
+    /opt/cpanel/ea-php83/root/usr/bin/php \
+    /opt/cpanel/ea-php82/root/usr/bin/php \
+    /opt/cpanel/ea-php84/root/usr/bin/php \
+    /usr/local/bin/php \
+    "$(command -v php 2>/dev/null || true)"; do
+    if [ -n "$candidate" ] && [ -x "$candidate" ]; then
+      PHP_BIN="$candidate"
+      break
+    fi
+  done
+
+  COMPOSER_BIN=""
+  for cbin in \
+    "$(command -v composer 2>/dev/null || true)" \
+    /opt/cpanel/composer/bin/composer \
+    /usr/local/bin/composer; do
+    if [ -n "$cbin" ] && [ -x "$cbin" ]; then
+      COMPOSER_BIN="$cbin"
+      break
+    fi
+  done
+
+  if [ -n "$PHP_BIN" ]; then
+    export PATH="$(dirname "$PHP_BIN"):$PATH"
+    INSTALLED=0
+    if [ -n "$COMPOSER_BIN" ]; then
+      if (cd "$TARGET/laravel-api" && "$COMPOSER_BIN" install --no-dev --optimize-autoloader --no-interaction); then
+        INSTALLED=1
+      fi
+    fi
+    if [ "$INSTALLED" -eq 0 ]; then
+      if [ ! -f /tmp/composer.phar ]; then
+        "$PHP_BIN" -r "copy('https://getcomposer.org/composer-stable.phar', '/tmp/composer.phar');" 2>/dev/null || true
+      fi
+      if [ -f /tmp/composer.phar ]; then
+        (cd "$TARGET/laravel-api" && "$PHP_BIN" /tmp/composer.phar install --no-dev --optimize-autoloader --no-interaction) || true
+      fi
+    fi
+    if [ -f "$TARGET/laravel-api/vendor/autoload.php" ] && [ -n "$NEW_LOCK_HASH" ]; then
+      echo "$NEW_LOCK_HASH" > "$LOCK_HASH_FILE"
+    fi
+  else
+    echo "Warning: PHP CLI binary not found; skipped Composer install."
+  fi
+fi
+
+# 5. Ensure .env exists if .env.example is present
+if [ ! -f "$TARGET/.env" ] && [ -f ".env.example" ]; then
+  echo "Creating initial .env from .env.example..."
+  cp .env.example "$TARGET/.env"
+fi
+
+# 6. Maintain clean git working tree for cPanel Git Version Control
 git config core.fileMode false 2>/dev/null || true
 git reset --hard HEAD 2>/dev/null || true
 

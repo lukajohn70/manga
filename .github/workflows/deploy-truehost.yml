@@ -1,8 +1,6 @@
 name: Deploy Storefront & Laravel API to Truehost (FTPS)
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
