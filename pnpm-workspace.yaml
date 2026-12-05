@@ -5,6 +5,7 @@ overrides:
 
 packages:
   - 'apps/*'
+  - '!apps/laravel-api'
   - 'packages/*'
 minimumReleaseAgeExclude:
   - '@expo/cli@58.1.21'
