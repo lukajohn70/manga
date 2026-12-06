@@ -226,19 +226,6 @@ function AdminLoginContent() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#161311] text-white font-sans selection:bg-[#B5532E] selection:text-white">
-      {/* Top Security Bar */}
-      <div className="border-b border-white/10 px-4 py-3 flex items-center justify-between bg-black/40">
-        <div className="flex items-center gap-2 max-w-7xl mx-auto w-full">
-          <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse"></div>
-          <span className="text-[11px] font-mono tracking-widest text-white/70 uppercase">
-            Platform Gateway • Secure Environment
-          </span>
-          <span className="ml-auto text-[11px] font-mono text-white/40">
-            Node: Production / Reverse Proxy
-          </span>
-        </div>
-      </div>
-
       <main className="flex-1 flex flex-col items-center justify-center px-4 py-10">
         <div className="auth-page-wrapper w-full max-w-5xl !min-h-0 !py-4">
           <div
