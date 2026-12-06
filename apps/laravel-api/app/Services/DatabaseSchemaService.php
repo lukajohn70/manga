@@ -76,6 +76,15 @@ class DatabaseSchemaService
 
             if (!$tableExists) {
                 $this->applySchemaDdl($pdo);
+            } else {
+                $pdo->exec('CREATE SCHEMA IF NOT EXISTS inventory');
+                $pdo->exec("CREATE TABLE IF NOT EXISTS inventory.stock_levels (
+                    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                    variant_id UUID NOT NULL REFERENCES catalog.variants(id) ON DELETE CASCADE,
+                    on_hand INT NOT NULL DEFAULT 25,
+                    reserved INT NOT NULL DEFAULT 0,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                )");
             }
 
             $adminStmt = $pdo->prepare('SELECT id FROM identity.users WHERE email ILIKE ? LIMIT 1');
@@ -220,6 +229,13 @@ class DatabaseSchemaService
                 compare_at_minor BIGINT,
                 currency VARCHAR(3) NOT NULL DEFAULT 'NGN',
                 status VARCHAR(32) NOT NULL DEFAULT 'active'
+            )",
+            "CREATE TABLE IF NOT EXISTS inventory.stock_levels (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                variant_id UUID NOT NULL REFERENCES catalog.variants(id) ON DELETE CASCADE,
+                on_hand INT NOT NULL DEFAULT 25,
+                reserved INT NOT NULL DEFAULT 0,
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
             )",
             "CREATE TABLE IF NOT EXISTS orders.orders (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

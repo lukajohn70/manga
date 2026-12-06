@@ -7,6 +7,7 @@ DirectoryIndex index.html index.php
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
+    RewriteBase /
 
     # Force HTTPS everywhere
     RewriteCond %{HTTPS} off
@@ -18,14 +19,16 @@ DirectoryIndex index.html index.php
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
     # Protect hidden files (.env, .git, etc.) while allowing SSL AutoSSL .well-known
+    RewriteCond %{ENV:REDIRECT_STATUS} ^$
     RewriteCond %{REQUEST_URI} !^/\.well-known/
     RewriteRule (^|/)\. - [F,L]
 
     # Block direct external access to Laravel internals
+    RewriteCond %{ENV:REDIRECT_STATUS} ^$
     RewriteRule ^laravel-api/(?!public/index\.php$) - [F,L]
 
     # Route all /api/* endpoints to Laravel backend
-    RewriteRule ^api(/.*)?$ laravel-api/public/index.php [L,QSA]
+    RewriteRule ^api(/.*)?$ /laravel-api/public/index.php [L,QSA]
 
     # Dynamic product detail route fallback for static export
     RewriteCond %{REQUEST_FILENAME} !-f
