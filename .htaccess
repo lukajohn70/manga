@@ -13,7 +13,12 @@ DirectoryIndex index.html index.php
     RewriteCond %{HTTP:X-Forwarded-Proto} !https
     RewriteRule ^(.*)$ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
 
-    # Protect hidden files (.env, .git, etc.)
+    # Handle Authorization Header for PHP-FPM / CGI / LiteSpeed
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
+    # Protect hidden files (.env, .git, etc.) while allowing SSL AutoSSL .well-known
+    RewriteCond %{REQUEST_URI} !^/\.well-known/
     RewriteRule (^|/)\. - [F,L]
 
     # Block direct external access to Laravel internals
