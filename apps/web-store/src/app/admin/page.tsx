@@ -7,6 +7,7 @@ import { useRouter } from 'next/navigation';
 import { motion } from 'motion/react';
 import { Header } from '../../components/Header';
 import { Footer } from '../../components/Footer';
+import { AddProductPanel } from '../../components/AddProductPanel';
 import { useStore } from '../../context/StoreContext';
 import { DEV_ADMIN_URL } from '../../lib/portal-urls';
 
@@ -662,27 +663,39 @@ export default function AdminHubPage() {
 
           {/* Tab 3: Live Catalog Sample */}
           {activeTab === 'products' && (
-            <div className="bg-white rounded-2xl border border-[#E7D5BC] shadow-xs p-5">
-              <h3 className="text-sm font-bold text-[#1A1512] mb-4">Sample Master Products in Database</h3>
-              {diagnostics?.sampleProducts && diagnostics.sampleProducts.length > 0 ? (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {diagnostics.sampleProducts.map((p) => (
-                    <div key={p.id} className="p-4 rounded-xl border border-[#E7D5BC] bg-[#FAF7F2] space-y-2">
-                      <div className="text-[11px] font-bold text-[#B5532E] uppercase">{p.category}</div>
-                      <div className="text-xs font-bold text-[#1A1512] line-clamp-2">{p.title}</div>
-                      <div className="text-xs text-[#8C8279]">Seller: {p.seller}</div>
-                      <div className="text-sm font-black text-[#1A1512]">
-                        ₦{Number(p.price_ngn).toLocaleString()}
+            <div className="space-y-6">
+              <AddProductPanel
+                id="admin-add-product"
+                onProductCreated={() => {
+                  fetch('/api/setup')
+                    .then((res) => res.json())
+                    .then((data) => setDiagnostics(data))
+                    .catch(() => {});
+                }}
+              />
+
+              <div className="bg-white rounded-2xl border border-[#E7D5BC] shadow-xs p-5">
+                <h3 className="text-sm font-bold text-[#1A1512] mb-4">Sample Master Products in Database</h3>
+                {diagnostics?.sampleProducts && diagnostics.sampleProducts.length > 0 ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {diagnostics.sampleProducts.map((p) => (
+                      <div key={p.id} className="p-4 rounded-xl border border-[#E7D5BC] bg-[#FAF7F2] space-y-2">
+                        <div className="text-[11px] font-bold text-[#B5532E] uppercase">{p.category}</div>
+                        <div className="text-xs font-bold text-[#1A1512] line-clamp-2">{p.title}</div>
+                        <div className="text-xs text-[#8C8279]">Seller: {p.seller}</div>
+                        <div className="text-sm font-black text-[#1A1512]">
+                          ₦{Number(p.price_ngn).toLocaleString()}
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-center py-12 text-xs text-[#8C8279]">
-                  <i className="fas fa-boxes-stacked text-3xl text-[#E7D5BC] mb-2 block"></i>
-                  <span>No products currently in database (Clean purged state). New products will appear here when merchants list them.</span>
-                </div>
-              )}
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-center py-12 text-xs text-[#8C8279]">
+                    <i className="fas fa-boxes-stacked text-3xl text-[#E7D5BC] mb-2 block"></i>
+                    <span>No products currently in database (Clean purged state). New products will appear here when merchants list them.</span>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 

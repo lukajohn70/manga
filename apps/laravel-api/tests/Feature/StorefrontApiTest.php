@@ -261,4 +261,75 @@ class StorefrontApiTest extends TestCase
             ->assertJsonPath('connected', true);
         $this->assertSame(1, $setupRes->json('tableCounts')['vendor.vendors'] ?? null);
     }
+
+    public function test_product_creation_requires_merchant_or_admin_and_persists(): void
+    {
+        $headers = [
+            'Origin' => 'http://localhost',
+            'Host' => 'localhost',
+        ];
+
+        $this->withHeaders($headers)->postJson('/api/products', [
+            'title' => 'Unauthenticated Item',
+            'priceNgn' => 10000,
+        ])->assertStatus(401);
+
+        $security = new SecurityService();
+        $buyerToken = $security->createSessionToken([
+            'id' => 'buyer-9',
+            'email' => 'buyer9@example.com',
+            'role' => 'BUYER',
+            'name' => 'Buyer Nine',
+        ]);
+
+        $this->withHeaders(array_merge($headers, [
+            'Authorization' => "Bearer {$buyerToken}",
+        ]))->postJson('/api/products', [
+            'title' => 'Forbidden Buyer Item',
+            'priceNgn' => 10000,
+        ])->assertStatus(403);
+
+        $regRes = $this->withHeaders($headers)->postJson('/api/vendor/register', [
+            'businessName' => 'Kaduna Audio Hub',
+            'ownerName' => 'Ibrahim Aliyu',
+            'email' => 'ibrahim.catalog@kadunahub.ng',
+            'phone' => '+2348031234567',
+            'password' => 'StrongPass123!',
+        ]);
+        $regRes->assertOk();
+
+        $mLogin = $this->withHeaders($headers)->postJson('/api/auth', [
+            'action' => 'merchant-login',
+            'email' => 'ibrahim.catalog@kadunahub.ng',
+            'password' => 'StrongPass123!',
+        ]);
+        $mLogin->assertOk();
+        $merchantToken = $mLogin->json('token');
+
+        $createRes = $this->withHeaders(array_merge($headers, [
+            'Authorization' => "Bearer {$merchantToken}",
+        ]))->postJson('/api/products', [
+            'title' => 'Kaduna Studio Wireless Headset',
+            'brand' => 'Kaduna Sound',
+            'category' => 'electronics',
+            'priceNgn' => 45000,
+            'oldPriceNgn' => 55000,
+            'stockLeft' => 12,
+            'description' => 'Active noise cancelling studio headset.',
+        ]);
+        $createRes->assertStatus(201)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('product.title', 'Kaduna Studio Wireless Headset')
+            ->assertJsonPath('product.storeName', 'Kaduna Audio Hub');
+
+        $productId = $createRes->json('product.id');
+        $this->getJson('/api/products')
+            ->assertOk()
+            ->assertJsonPath('total', 1)
+            ->assertJsonPath('items.0.id', $productId);
+
+        $this->getJson("/api/products/{$productId}")
+            ->assertOk()
+            ->assertJsonPath('product.stockLeft', 12);
+    }
 }

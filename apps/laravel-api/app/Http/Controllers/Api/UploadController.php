@@ -47,9 +47,27 @@ class UploadController extends Controller
                 ], $isSizeErr ? 413 : 400);
             }
 
+            $uploadRoot = app()->environment('testing')
+                ? storage_path('framework/testing/uploads')
+                : (is_dir(dirname(base_path()) . '/images') || is_file(dirname(base_path()) . '/index.html')
+                    ? dirname(base_path()) . '/uploads'
+                    : public_path('uploads'));
+
+            if (!is_dir($uploadRoot)) {
+                @mkdir($uploadRoot, 0755, true);
+            }
+            $destPath = $uploadRoot . '/' . $check['safeFilename'];
+            if (@file_put_contents($destPath, $bytes) === false) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Failed to save uploaded file on server.',
+                ], 500);
+            }
+
             return response()->json([
                 'success' => true,
                 'safeFilename' => $check['safeFilename'],
+                'url' => '/uploads/' . $check['safeFilename'],
                 'mimeType' => $check['detectedMime'],
                 'sizeBytes' => strlen($bytes),
                 'message' => 'File verified successfully and accepted.',

@@ -220,6 +220,7 @@ class CatalogService
             if ($row) {
                 $offerStmt = $pdo->prepare("
                     SELECT
+                        var.id as variant_id,
                         o.id as offer_id,
                         o.price_minor,
                         o.compare_at_minor,
@@ -237,6 +238,20 @@ class CatalogService
                 ");
                 $offerStmt->execute([$row['id']]);
                 $offer = $offerStmt->fetch(\PDO::FETCH_ASSOC) ?: [];
+
+                $stockLeft = 25;
+                if (!empty($offer['variant_id'])) {
+                    try {
+                        $stockTbl = $this->schema->table('inventory.stock_levels');
+                        $sStmt = $pdo->prepare("SELECT SUM(on_hand - reserved) as stock_left FROM {$stockTbl} WHERE variant_id = ?");
+                        $sStmt->execute([$offer['variant_id']]);
+                        $sRow = $sStmt->fetch(\PDO::FETCH_ASSOC);
+                        if ($sRow && $sRow['stock_left'] !== null) {
+                            $stockLeft = max(0, (int) $sRow['stock_left']);
+                        }
+                    } catch (\Throwable) {
+                    }
+                }
 
                 $priceNgn = !empty($offer['price_minor']) ? (int) round(((float) $offer['price_minor']) / 100) : 0;
                 $compareAtNgn = !empty($offer['compare_at_minor']) ? (int) round(((float) $offer['compare_at_minor']) / 100) : null;
@@ -264,7 +279,7 @@ class CatalogService
                         'rating' => (float) ($row['rating'] ?? 5.0) ?: 5.0,
                         'reviewsCount' => (int) ($row['reviews_count'] ?? 0),
                         'type' => ($row['category_slug'] ?? '') === 'digital' ? 'digital' : 'physical',
-                        'stockLeft' => 25,
+                        'stockLeft' => $stockLeft,
                         'deliveryEstimate' => 'Manga Express • Tomorrow',
                         'warranty' => '1 Year Warranty',
                         'hook' => (string) $row['title'],
@@ -335,5 +350,168 @@ class CatalogService
             ['id' => '4', 'slug' => 'home', 'name' => 'Home & Appliances', 'icon' => 'fa-couch', 'count' => 4],
             ['id' => '5', 'slug' => 'digital', 'name' => 'Software & Digital Assets', 'icon' => 'fa-code', 'count' => 3],
         ];
+    }
+
+    public function createDbProduct(array $input, array $session): array
+    {
+        $conn = $this->schema->checkDatabaseConnection();
+        if (empty($conn['connected'])) {
+            return [
+                'success' => false,
+                'status' => 503,
+                'message' => $conn['error'] ?? 'Database connection unavailable.',
+            ];
+        }
+
+        $this->schema->ensureDatabaseReady();
+        $pdo = $this->schema->getPdo();
+
+        $catTbl = $this->schema->table('catalog.categories');
+        $vendorTbl = $this->schema->table('vendor.vendors');
+        $mpTbl = $this->schema->table('catalog.master_products');
+        $varTbl = $this->schema->table('catalog.variants');
+        $offerTbl = $this->schema->table('offers.offers');
+        $stockTbl = $this->schema->table('inventory.stock_levels');
+
+        $catInput = strtolower(trim((string) ($input['category'] ?? 'computing')));
+        $catStmt = $pdo->prepare("SELECT id, slug, name FROM {$catTbl} WHERE LOWER(slug) = LOWER(?) OR LOWER(name) = LOWER(?) LIMIT 1");
+        $catStmt->execute([$catInput, $catInput]);
+        $categoryRow = $catStmt->fetch(\PDO::FETCH_ASSOC);
+
+        if (!$categoryRow) {
+            $fallbackCat = $pdo->query("SELECT id, slug, name FROM {$catTbl} ORDER BY slug ASC LIMIT 1");
+            $categoryRow = $fallbackCat ? $fallbackCat->fetch(\PDO::FETCH_ASSOC) : null;
+        }
+        if (!$categoryRow) {
+            return ['success' => false, 'status' => 400, 'message' => 'No product categories found in database.'];
+        }
+
+        $userId = (string) ($session['userId'] ?? '');
+        $role = strtoupper((string) ($session['role'] ?? 'VENDOR'));
+
+        $pdo->beginTransaction();
+        try {
+            $vendorRow = null;
+            if ($userId !== '') {
+                $vStmt = $pdo->prepare("SELECT id, business_name FROM {$vendorTbl} WHERE user_id = ? LIMIT 1");
+                $vStmt->execute([$userId]);
+                $vendorRow = $vStmt->fetch(\PDO::FETCH_ASSOC);
+            }
+
+            if (!$vendorRow) {
+                $vendorId = SecurityService::generateUuidV4();
+                $businessName = $role === 'ADMIN'
+                    ? 'Manga Official Store'
+                    : (trim((string) ($session['name'] ?? '')) !== '' ? trim((string) $session['name']) . ' Store' : 'Manga Verified Merchant');
+                $vIns = $pdo->prepare("
+                    INSERT INTO {$vendorTbl} (id, user_id, business_name, legal_entity_type, tier, status, rating, created_at)
+                    VALUES (?, ?, ?, 'Verified Partner', 'tier_1', 'active', 4.95, ?)
+                ");
+                $vIns->execute([
+                    $vendorId,
+                    strlen($userId) === 36 ? $userId : null,
+                    $businessName,
+                    gmdate('Y-m-d H:i:s'),
+                ]);
+                $vendorRow = ['id' => $vendorId, 'business_name' => $businessName];
+            }
+
+            $productId = SecurityService::generateUuidV4();
+            $variantId = SecurityService::generateUuidV4();
+            $offerId = SecurityService::generateUuidV4();
+            $stockId = SecurityService::generateUuidV4();
+            $sku = 'MNG-' . strtoupper(bin2hex(random_bytes(4)));
+
+            $priceMinor = (int) round(((float) $input['priceNgn']) * 100);
+            $compareAtMinor = !empty($input['oldPriceNgn'])
+                ? (int) round(((float) $input['oldPriceNgn']) * 100)
+                : (int) round($priceMinor * 1.2);
+            $stockLeft = max(0, (int) ($input['stockLeft'] ?? 25));
+            $nowSql = gmdate('Y-m-d H:i:s');
+            $imageUrl = (string) ($input['imageUrl'] ?? '');
+
+            $mpStmt = $pdo->prepare("
+                INSERT INTO {$mpTbl} (
+                    id, brand_name, title, description, category_id, status,
+                    image_url, gallery, rating, reviews_count, attributes, created_at
+                ) VALUES (?, ?, ?, ?, ?, 'published', ?, ?, 5.00, 1, ?, ?)
+            ");
+            $mpStmt->execute([
+                $productId,
+                $input['brand'],
+                $input['title'],
+                $input['description'],
+                $categoryRow['id'],
+                $imageUrl !== '' ? $imageUrl : null,
+                json_encode($imageUrl !== '' ? [$imageUrl] : []),
+                json_encode(['category' => $categoryRow['slug']]),
+                $nowSql,
+            ]);
+
+            $varStmt = $pdo->prepare("
+                INSERT INTO {$varTbl} (id, master_product_id, sku_canonical, option_values, weight_g, dims_mm)
+                VALUES (?, ?, ?, ?, 500, ?)
+            ");
+            $varStmt->execute([
+                $variantId,
+                $productId,
+                $sku,
+                json_encode(['edition' => 'Standard']),
+                json_encode(['l' => 200, 'w' => 150, 'h' => 80]),
+            ]);
+
+            $offerStmt = $pdo->prepare("
+                INSERT INTO {$offerTbl} (id, vendor_id, variant_id, `condition`, price_minor, compare_at_minor, currency, status)
+                VALUES (?, ?, ?, 'new', ?, ?, 'NGN', 'active')
+            ");
+            $offerStmt->execute([
+                $offerId,
+                $vendorRow['id'],
+                $variantId,
+                $priceMinor,
+                $compareAtMinor,
+            ]);
+
+            $stockStmt = $pdo->prepare("
+                INSERT INTO {$stockTbl} (id, variant_id, on_hand, reserved, updated_at)
+                VALUES (?, ?, ?, 0, ?)
+            ");
+            $stockStmt->execute([
+                $stockId,
+                $variantId,
+                $stockLeft,
+                $nowSql,
+            ]);
+
+            $pdo->commit();
+
+            return [
+                'success' => true,
+                'product' => $this->mapRowToProduct([
+                    'id' => $productId,
+                    'title' => $input['title'],
+                    'brand_name' => $input['brand'],
+                    'category_slug' => $categoryRow['slug'],
+                    'category_name' => $categoryRow['name'],
+                    'price_minor' => $priceMinor,
+                    'compare_at_minor' => $compareAtMinor,
+                    'image_url' => $imageUrl !== '' ? $imageUrl : null,
+                    'rating' => 5.0,
+                    'reviews_count' => 1,
+                    'vendor_name' => $vendorRow['business_name'],
+                    'offer_id' => $offerId,
+                    'stock_left' => $stockLeft,
+                ]),
+            ];
+        } catch (\Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            return [
+                'success' => false,
+                'status' => 500,
+                'message' => 'Failed to create product: ' . $e->getMessage(),
+            ];
+        }
     }
 }

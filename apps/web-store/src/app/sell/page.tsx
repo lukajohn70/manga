@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { motion } from 'motion/react';
 import { Header } from '../../components/Header';
 import { Footer } from '../../components/Footer';
+import { AddProductPanel } from '../../components/AddProductPanel';
 import { useStore } from '../../context/StoreContext';
 import { DEV_VENDOR_URL } from '../../lib/portal-urls';
 
@@ -349,12 +350,12 @@ export default function SellOnMangaPage() {
                   <p className="text-xs text-[#78716C] leading-relaxed">
                     List genuine items, set prices in Naira (₦), update available stock units, and configure product variants.
                   </p>
-                  <Link
-                    href="/shop"
-                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[#B5532E] hover:underline"
+                  <a
+                    href="#add-product"
+                    className="inline-flex items-center gap-1.5 text-xs font-bold text-[#B5532E] hover:underline no-underline"
                   >
-                    <span>Browse Marketplace Index</span> <i className="fas fa-arrow-right text-[10px]"></i>
-                  </Link>
+                    <span>Add New Product</span> <i className="fas fa-arrow-down text-[10px]"></i>
+                  </a>
                 </div>
 
                 <div className="p-6 rounded-2xl bg-[#FAF7F2] border border-[#E7D5BC] space-y-3">
@@ -391,6 +392,8 @@ export default function SellOnMangaPage() {
                   </div>
                 </div>
               </div>
+
+              <AddProductPanel id="add-product" />
             </div>
           </section>
         )}
