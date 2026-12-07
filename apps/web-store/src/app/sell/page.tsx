@@ -18,6 +18,8 @@ export default function SellOnMangaPage() {
   const [ownerName, setOwnerName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [city, setCity] = useState('Kaduna');
   const [category, setCategory] = useState('Electronics & Audio');
   const [notes, setNotes] = useState('');
@@ -48,6 +50,7 @@ export default function SellOnMangaPage() {
           ownerName,
           email,
           phone,
+          ...(user ? {} : { password }),
           city,
           category,
           notes,
@@ -647,6 +650,33 @@ export default function SellOnMangaPage() {
                     </select>
                   </div>
                 </div>
+
+                {!user && (
+                  <div>
+                    <label className="block text-xs font-bold text-[#1A1512] mb-1.5">
+                      Merchant Account Password *
+                    </label>
+                    <div className="relative">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        required
+                        minLength={8}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Min 8 chars (uppercase, lowercase, number/symbol)"
+                        className="w-full px-4 py-2.5 pr-10 rounded-xl border border-[#E7D5BC] bg-white text-xs focus:outline-hidden focus:ring-2 focus:ring-[#B5532E]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[#78716C] hover:text-[#1A1512] bg-transparent border-0 cursor-pointer"
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      >
+                        <i className={`far ${showPassword ? 'fa-eye-slash' : 'fa-eye'}`}></i>
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 <div>
                   <label className="block text-xs font-bold text-[#1A1512] mb-1.5">

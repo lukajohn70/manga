@@ -64,6 +64,20 @@ class VendorController extends Controller
                 ], 400);
             }
 
+            $conn = $this->schema->checkDatabaseConnection();
+            if (!$conn['driverInstalled']) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'PostgreSQL PDO driver (pdo_pgsql) is not enabled in PHP. Enable pdo_pgsql in cPanel Select PHP Version.',
+                ], 503);
+            }
+            if (!$conn['connected']) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'PostgreSQL database is currently unreachable. Please verify database credentials in .env.',
+                ], 503);
+            }
+
             $this->schema->ensureDatabaseReady();
             $pdo = DB::connection('pgsql')->getPdo();
 
@@ -82,7 +96,7 @@ class VendorController extends Controller
                 $userId = (string) $existingUser['id'];
                 $upStmt = $pdo->prepare("
                     UPDATE identity.users
-                    SET role = 'vendor_admin',
+                    SET role = CASE WHEN role = 'admin' THEN 'admin' ELSE 'vendor_admin' END,
                         name = COALESCE(NULLIF(name, ''), ?),
                         phone = COALESCE(NULLIF(phone, ''), ?)
                     WHERE id = ?
