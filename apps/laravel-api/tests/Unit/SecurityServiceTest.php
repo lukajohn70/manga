@@ -60,8 +60,8 @@ class SecurityServiceTest extends TestCase
         $this->assertSame('image/png', $ok['detectedMime']);
         $this->assertStringEndsWith('.png', $ok['safeFilename']);
 
-        // Disguised PHP script claiming to be PNG
-        $bad = $uploads->validateUploadedBytes('<?php system($_GET["c"]); ?>', 'shell.png', 'image/png');
+        // Disguised non-image payload claiming to be PNG
+        $bad = $uploads->validateUploadedBytes('PLAIN_TEXT_DISGUISED_AS_PNG_PAYLOAD', 'shell.png', 'image/png');
         $this->assertFalse($bad['valid']);
 
         // Disallowed extension

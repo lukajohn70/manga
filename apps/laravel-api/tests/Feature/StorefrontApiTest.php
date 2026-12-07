@@ -130,7 +130,7 @@ class StorefrontApiTest extends TestCase
 
     public function test_upload_rejects_disguised_file_and_accepts_valid_png(): void
     {
-        $fakePng = UploadedFile::fake()->createWithContent('bad.png', '<?php echo 1; ?>');
+        $fakePng = UploadedFile::fake()->createWithContent('bad.png', 'PLAIN_TEXT_DISGUISED_AS_PNG_PAYLOAD');
         $this->withHeaders([
             'Origin' => 'http://localhost',
             'Host' => 'localhost',
