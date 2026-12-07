@@ -1,9 +1,8 @@
 'use client';
 
 import * as React from 'react';
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { motion } from 'motion/react';
 import { Header } from '../../components/Header';
 import { Footer } from '../../components/Footer';
@@ -12,15 +11,9 @@ import { useStore } from '../../context/StoreContext';
 import { DEV_VENDOR_URL } from '../../lib/portal-urls';
 
 export default function SellOnMangaPage() {
-  const router = useRouter();
   const { user, logoutCustomer, cartCount, wishlistCount } = useStore();
   const isMerchantLoggedIn = Boolean(user && user.role === 'VENDOR');
-
-  useEffect(() => {
-    if (user?.role === 'ADMIN') {
-      router.replace('/admin');
-    }
-  }, [user, router]);
+  const isAdminSession = Boolean(user && user.role === 'ADMIN');
 
   // Registration form state
   const [businessName, setBusinessName] = useState('');
@@ -123,6 +116,38 @@ export default function SellOnMangaPage() {
         {/* Authenticated Seller Central Dashboard */}
         {isMerchantLoggedIn ? (
           <SellerDashboard />
+        ) : isAdminSession ? (
+          <section className="py-16 bg-[#FAF7F2]">
+            <div className="max-w-lg mx-auto px-4">
+              <div className="bg-white rounded-3xl p-8 border border-[#E7D5BC] shadow-xs text-center space-y-5">
+                <div className="w-14 h-14 rounded-2xl bg-[#161311] text-[#D9A441] flex items-center justify-center text-xl mx-auto">
+                  <i className="fas fa-shield-halved"></i>
+                </div>
+                <div className="space-y-2">
+                  <h2 className="text-lg font-black text-[#1D1917]">Administrator Session Active</h2>
+                  <p className="text-xs text-[#78716C] leading-relaxed">
+                    You are currently signed in as <strong className="text-[#1D1917]">{user?.email}</strong> ({user?.role}).
+                    Seller Central is reserved for Merchant (<code>VENDOR</code>) accounts.
+                  </p>
+                </div>
+                <div className="flex flex-col sm:flex-row gap-3 pt-1">
+                  <Link
+                    href="/admin"
+                    className="flex-1 py-2.5 px-4 rounded-xl bg-[#161311] text-white text-xs font-bold text-center no-underline"
+                  >
+                    Go to Admin Console
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => logoutCustomer()}
+                    className="flex-1 py-2.5 px-4 rounded-xl bg-[#B5532E] hover:bg-[#9E4524] text-white text-xs font-bold border-0 cursor-pointer"
+                  >
+                    Sign Out &amp; Use Seller Portal
+                  </button>
+                </div>
+              </div>
+            </div>
+          </section>
         ) : (
           <>
             {/* 1. Hero Section: Apple Dark Finish */}
