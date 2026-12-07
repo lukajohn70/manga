@@ -4,6 +4,7 @@
 
 Options -Indexes
 DirectoryIndex index.html index.php
+ErrorDocument 404 /404.html
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
@@ -29,6 +30,9 @@ DirectoryIndex index.html index.php
 
     # Route all /api/* endpoints to Laravel backend
     RewriteRule ^api(/.*)?$ /laravel-api/public/index.php [L,QSA]
+
+    # Redirect bare /product to catalog shop
+    RewriteRule ^product/?$ /shop/ [L,R=302]
 
     # Dynamic product detail route fallback for static export
     RewriteCond %{REQUEST_FILENAME} !-f

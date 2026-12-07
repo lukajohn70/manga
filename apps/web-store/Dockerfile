@@ -12,20 +12,10 @@ RUN pnpm install --frozen-lockfile
 RUN pnpm --filter @manga/web-store build
 
 # ==============================================================================
-# Production Runtime
+# Static Frontend Runtime
 # ==============================================================================
-FROM node:22-alpine AS runner
+FROM nginx:alpine AS runner
 
-WORKDIR /app
+COPY --from=builder /app/apps/web-store/out /usr/share/nginx/html
 
-ENV NODE_ENV=production
-ENV PORT=3000
-
-# Next.js standalone output contains the full self-contained server
-COPY --from=builder /app/apps/web-store/.next/standalone ./
-COPY --from=builder /app/apps/web-store/.next/static ./apps/web-store/.next/static
-COPY --from=builder /app/apps/web-store/public ./apps/web-store/public
-
-EXPOSE 3000
-
-CMD ["node", "apps/web-store/server.js"]
+EXPOSE 80

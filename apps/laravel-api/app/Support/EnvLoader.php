@@ -50,7 +50,6 @@ class EnvLoader
             dirname($base) . '/.env',
             dirname($base, 2) . '/.env',
             '/home/gwylvxeo/manga.jlm.com.ng/.env',
-            '/home/gwylvxeo/manga.jlm.com.ng/apps/web-store/.env',
             '/home/gwylvxeo/.env',
         ];
 
