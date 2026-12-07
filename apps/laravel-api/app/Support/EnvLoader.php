@@ -88,7 +88,7 @@ class EnvLoader
     }
 
     /**
-     * Normalize PostgreSQL connection URL (spaces, IPv4 127.0.0.1 for cPanel pg_hba, '%' encoding).
+     * Normalize database connection URL (spaces, IPv4 127.0.0.1 for cPanel localhost, '%' encoding).
      */
     public static function sanitizeConnectionString(string $raw): string
     {
@@ -101,7 +101,7 @@ class EnvLoader
         $str = preg_replace('/\s*\/\s*/', '/', $str) ?? $str;
         $str = preg_replace('/@(localhost|hostname)([:\/]|$)/', '@127.0.0.1$2', $str) ?? $str;
 
-        if (preg_match('/^(postgres(?:ql)?:\/\/[^:]+:)(.+)(@[^@\/]+(?::\d+)?\/.*)$/', $str, $m)) {
+        if (preg_match('/^((?:mysql|mariadb|postgres(?:ql)?):\/\/[^:]+:)(.+)(@[^@\/]+(?::\d+)?\/.*)$/', $str, $m)) {
             $pass = preg_replace('/%(?![0-9a-fA-F]{2})/', '%25', $m[2]) ?? $m[2];
             $str = $m[1] . $pass . $m[3];
         }
@@ -110,11 +110,12 @@ class EnvLoader
     }
 
     /**
-     * Return raw PostgreSQL URL from environment if configured and non-placeholder.
+     * Return raw database URL from environment if configured and non-placeholder.
      */
     public static function getRawDatabaseUrl(): string
     {
         $raw = self::getEnv('DATABASE_URL')
+            ?? self::getEnv('MYSQL_URL')
             ?? self::getEnv('POSTGRES_URL')
             ?? self::getEnv('POSTGRES_PRISMA_URL')
             ?? self::getEnv('DB_URL')
@@ -128,19 +129,99 @@ class EnvLoader
     }
 
     /**
-     * Configure Laravel's pgsql connection dynamically from DATABASE_URL or POSTGRES_* vars.
+     * Determine active database driver ('mysql' or 'pgsql') from environment.
+     */
+    public static function resolveDatabaseDriver(): string
+    {
+        $explicit = strtolower((string) (self::getEnv('DB_CONNECTION') ?? ''));
+        if ($explicit === 'mysql' || $explicit === 'mariadb') {
+            return 'mysql';
+        }
+        if ($explicit === 'pgsql' || $explicit === 'postgres' || $explicit === 'postgresql') {
+            return 'pgsql';
+        }
+
+        $rawUrl = strtolower(self::getRawDatabaseUrl());
+        if (str_starts_with($rawUrl, 'mysql://') || str_starts_with($rawUrl, 'mariadb://')) {
+            return 'mysql';
+        }
+        if (str_starts_with($rawUrl, 'postgres://') || str_starts_with($rawUrl, 'postgresql://')) {
+            return 'pgsql';
+        }
+
+        if (self::getEnv('MYSQL_DATABASE') || self::getEnv('MYSQL_USER') || self::getEnv('DB_DATABASE')) {
+            return 'mysql';
+        }
+
+        if (self::getEnv('POSTGRES_DB') || self::getEnv('POSTGRES_USER')) {
+            return 'pgsql';
+        }
+
+        return 'mysql';
+    }
+
+    /**
+     * Configure Laravel's database connection dynamically (MySQL primary, PostgreSQL optional).
      */
     public static function configureDatabase(): void
     {
-        if (app()->environment('testing')) {
+        if (app()->environment('testing') || app()->runningUnitTests() || (app()->runningInConsole() && ($_SERVER['argv'][1] ?? null) === 'test')) {
             return;
         }
 
         self::loadFallbackEnvFiles();
 
+        $driver = self::resolveDatabaseDriver();
         $rawUrl = self::getRawDatabaseUrl();
         $cleanUrl = self::sanitizeConnectionString($rawUrl);
 
+        if ($driver === 'mysql') {
+            self::configureMysql($cleanUrl);
+            return;
+        }
+
+        self::configurePostgres($cleanUrl);
+    }
+
+    private static function configureMysql(string $cleanUrl): void
+    {
+        $host = self::getEnv('MYSQL_HOST') ?? self::getEnv('DB_HOST') ?? '127.0.0.1';
+        $port = self::getEnv('MYSQL_PORT') ?? self::getEnv('DB_PORT') ?? '3306';
+        $database = self::getEnv('MYSQL_DATABASE') ?? self::getEnv('DB_DATABASE') ?? self::getEnv('POSTGRES_DB') ?? 'gwylvxeo_manga';
+        $username = self::getEnv('MYSQL_USER') ?? self::getEnv('DB_USERNAME') ?? self::getEnv('POSTGRES_USER') ?? 'gwylvxeo_manga_user';
+        $password = self::getEnv('MYSQL_PASSWORD') ?? self::getEnv('DB_PASSWORD') ?? self::getEnv('POSTGRES_PASSWORD') ?? '';
+
+        if ($cleanUrl !== '' && (str_starts_with(strtolower($cleanUrl), 'mysql://') || str_starts_with(strtolower($cleanUrl), 'mariadb://'))) {
+            $parsed = @parse_url($cleanUrl);
+            if (is_array($parsed) && !empty($parsed['host'])) {
+                $host = str_replace('localhost', '127.0.0.1', (string) $parsed['host']);
+                $port = (string) ($parsed['port'] ?? $port);
+                $database = ltrim((string) ($parsed['path'] ?? $database), '/');
+                $username = isset($parsed['user']) ? urldecode((string) $parsed['user']) : $username;
+                $password = isset($parsed['pass']) ? urldecode((string) $parsed['pass']) : $password;
+            }
+        }
+
+        $host = str_replace('localhost', '127.0.0.1', $host);
+
+        config([
+            'database.default' => 'mysql',
+            'database.connections.mysql.host' => $host,
+            'database.connections.mysql.port' => $port,
+            'database.connections.mysql.database' => $database,
+            'database.connections.mysql.username' => $username,
+            'database.connections.mysql.password' => $password,
+            'database.connections.mysql.charset' => 'utf8mb4',
+            'database.connections.mysql.collation' => 'utf8mb4_unicode_ci',
+            'database.connections.mysql.strict' => true,
+            'database.connections.mysql.options' => extension_loaded('pdo_mysql')
+                ? [\PDO::ATTR_TIMEOUT => 4]
+                : [],
+        ]);
+    }
+
+    private static function configurePostgres(string $cleanUrl): void
+    {
         $dbSsl = self::getEnv('DATABASE_SSL');
         $pgSslMode = self::getEnv('PGSSLMODE');
         $isExplicitlyDisabled = ($dbSsl === 'false' || $pgSslMode === 'disable');

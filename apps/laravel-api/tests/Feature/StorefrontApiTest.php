@@ -176,4 +176,89 @@ class StorefrontApiTest extends TestCase
             'recipient' => 'buyer@example.com',
         ])->assertOk()->assertJsonPath('success', true);
     }
+
+    public function test_vendor_registration_buyer_registration_and_orders_persist_in_database(): void
+    {
+        $headers = [
+            'Origin' => 'http://localhost',
+            'Host' => 'localhost',
+        ];
+
+        // 1. Register a new vendor store with password
+        $vendorRes = $this->withHeaders($headers)->postJson('/api/vendor/register', [
+            'businessName' => 'Kaduna Audio Hub',
+            'ownerName' => 'Ibrahim Aliyu',
+            'email' => 'ibrahim@kadunahub.ng',
+            'phone' => '+2348031234567',
+            'password' => 'StrongPass123!',
+            'city' => 'Kaduna',
+            'category' => 'Electronics & Audio',
+        ]);
+
+        $vendorRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('businessName', 'Kaduna Audio Hub');
+
+        // 2. Merchant login succeeds against DB
+        $mLogin = $this->withHeaders($headers)->postJson('/api/auth', [
+            'action' => 'merchant-login',
+            'email' => 'ibrahim@kadunahub.ng',
+            'password' => 'StrongPass123!',
+        ]);
+        $mLogin->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('user.role', 'VENDOR');
+
+        // 3. Duplicate unauthenticated vendor registration for existing email returns 401
+        $dupRes = $this->withHeaders($headers)->postJson('/api/vendor/register', [
+            'businessName' => 'Another Store',
+            'ownerName' => 'Ibrahim Aliyu',
+            'email' => 'ibrahim@kadunahub.ng',
+            'phone' => '+2348031234567',
+            'password' => 'StrongPass123!',
+        ]);
+        $dupRes->assertStatus(401)->assertJsonPath('success', false);
+
+        // 4. Checkout creates persistent order + shipment, retrievable via tracking & orders
+        $checkoutRes = $this->withHeaders($headers)->postJson('/api/checkout', [
+            'customer' => [
+                'name' => 'Amina Bello',
+                'email' => 'amina.db@example.com',
+                'phone' => '+2348012345678',
+                'state' => 'Kaduna',
+                'lga' => 'Kaduna North',
+                'address' => '14 Ahmadu Bello Way',
+            ],
+            'deliveryType' => 'doorstep',
+            'items' => [
+                [
+                    'id' => 'prod-1',
+                    'name' => 'Wireless Headphones',
+                    'priceNgn' => 45000,
+                    'quantity' => 1,
+                ],
+            ],
+        ]);
+        $checkoutRes->assertOk()->assertJsonPath('success', true);
+        $orderNumber = $checkoutRes->json('orderNumber');
+
+        $this->getJson("/api/tracking/{$orderNumber}")
+            ->assertOk()
+            ->assertJsonPath('data.orderNumber', $orderNumber);
+
+        // 5. Setup diagnostics reports active DB engine & table counts
+        $security = new SecurityService();
+        $adminToken = $security->createSessionToken([
+            'id' => 'adm-1',
+            'email' => 'lukajohn70@gmail.com',
+            'role' => 'ADMIN',
+            'name' => 'Luka John',
+        ]);
+        $setupRes = $this->withHeaders(['Authorization' => "Bearer {$adminToken}"])
+            ->getJson('/api/setup');
+        $setupRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('connected', true);
+        $this->assertSame(1, $setupRes->json('tableCounts')['vendor.vendors'] ?? null);
+    }
 }

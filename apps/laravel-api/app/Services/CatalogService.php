@@ -2,8 +2,6 @@
 
 namespace App\Services;
 
-use Illuminate\Support\Facades\DB;
-
 class CatalogService
 {
     public function __construct(private readonly DatabaseSchemaService $schema)
@@ -48,7 +46,13 @@ class CatalogService
     {
         try {
             $this->schema->ensureDatabaseReady();
-            $pdo = DB::connection('pgsql')->getPdo();
+            $pdo = $this->schema->getPdo();
+            $mpTbl = $this->schema->table('catalog.master_products');
+            $catTbl = $this->schema->table('catalog.categories');
+            $varTbl = $this->schema->table('catalog.variants');
+            $offerTbl = $this->schema->table('offers.offers');
+            $vendorTbl = $this->schema->table('vendor.vendors');
+            $stockTbl = $this->schema->table('inventory.stock_levels');
 
             $whereConditions = ["mp.status = 'published'"];
             $params = [];
@@ -61,9 +65,8 @@ class CatalogService
 
             $q = trim((string) ($options['q'] ?? ''));
             if ($q !== '') {
-                $whereConditions[] = '(mp.title ILIKE ? OR mp.description ILIKE ? OR mp.brand_name ILIKE ? OR v.business_name ILIKE ?)';
+                $whereConditions[] = '(LOWER(mp.title) LIKE LOWER(?) OR LOWER(mp.description) LIKE LOWER(?) OR LOWER(COALESCE(mp.brand_name, \'\')) LIKE LOWER(?))';
                 $like = '%' . $q . '%';
-                $params[] = $like;
                 $params[] = $like;
                 $params[] = $like;
                 $params[] = $like;
@@ -84,46 +87,91 @@ class CatalogService
                     mp.reviews_count,
                     mp.attributes,
                     c.slug as category_slug,
-                    c.name as category_name,
-                    o.id as offer_id,
-                    o.price_minor,
-                    o.compare_at_minor,
-                    o.currency,
-                    v.business_name as vendor_name,
-                    COALESCE((
-                        SELECT SUM(on_hand - reserved)
-                        FROM inventory.stock_levels sl
-                        WHERE sl.variant_id = var.id
-                    ), 25) as stock_left
-                FROM catalog.master_products mp
-                JOIN catalog.categories c ON c.id = mp.category_id
-                LEFT JOIN LATERAL (
-                    SELECT id FROM catalog.variants WHERE master_product_id = mp.id LIMIT 1
-                ) var ON true
-                LEFT JOIN LATERAL (
-                    SELECT id, vendor_id, price_minor, compare_at_minor, currency
-                    FROM offers.offers
-                    WHERE variant_id = var.id AND status = 'active'
-                    ORDER BY price_minor ASC LIMIT 1
-                ) o ON true
-                LEFT JOIN vendor.vendors v ON v.id = o.vendor_id
+                    c.name as category_name
+                FROM {$mpTbl} mp
+                JOIN {$catTbl} c ON c.id = mp.category_id
                 WHERE {$whereSql}
                 ORDER BY mp.created_at DESC
-                LIMIT ? OFFSET ?
+                LIMIT {$limit} OFFSET {$offset}
             ";
-
-            $params[] = $limit;
-            $params[] = $offset;
 
             $stmt = $pdo->prepare($sql);
             $stmt->execute($params);
             $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+
+            if (count($rows) > 0) {
+                $ids = array_map(fn ($r) => (string) $r['id'], $rows);
+                $placeholders = implode(',', array_fill(0, count($ids), '?'));
+
+                $offerSql = "
+                    SELECT
+                        var.master_product_id,
+                        var.id as variant_id,
+                        o.id as offer_id,
+                        o.price_minor,
+                        o.compare_at_minor,
+                        o.currency,
+                        v.business_name as vendor_name
+                    FROM {$varTbl} var
+                    LEFT JOIN {$offerTbl} o ON o.variant_id = var.id AND o.status = 'active'
+                    LEFT JOIN {$vendorTbl} v ON v.id = o.vendor_id
+                    WHERE var.master_product_id IN ({$placeholders})
+                    ORDER BY o.price_minor ASC
+                ";
+                $oStmt = $pdo->prepare($offerSql);
+                $oStmt->execute($ids);
+                $offerRows = $oStmt->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+
+                $bestByProduct = [];
+                $variantIds = [];
+                foreach ($offerRows as $or) {
+                    $mpId = (string) $or['master_product_id'];
+                    if (!isset($bestByProduct[$mpId])) {
+                        $bestByProduct[$mpId] = $or;
+                    }
+                    if (!empty($or['variant_id'])) {
+                        $variantIds[] = (string) $or['variant_id'];
+                    }
+                }
+
+                $stockByVariant = [];
+                if (count($variantIds) > 0) {
+                    $variantIds = array_values(array_unique($variantIds));
+                    $vPlaceholders = implode(',', array_fill(0, count($variantIds), '?'));
+                    try {
+                        $sStmt = $pdo->prepare("
+                            SELECT variant_id, SUM(on_hand - reserved) as stock_left
+                            FROM {$stockTbl}
+                            WHERE variant_id IN ({$vPlaceholders})
+                            GROUP BY variant_id
+                        ");
+                        $sStmt->execute($variantIds);
+                        foreach ($sStmt->fetchAll(\PDO::FETCH_ASSOC) as $sr) {
+                            $stockByVariant[(string) $sr['variant_id']] = (int) $sr['stock_left'];
+                        }
+                    } catch (\Throwable) {
+                    }
+                }
+
+                foreach ($rows as &$r) {
+                    $best = $bestByProduct[(string) $r['id']] ?? [];
+                    $r['offer_id'] = $best['offer_id'] ?? null;
+                    $r['price_minor'] = $best['price_minor'] ?? null;
+                    $r['compare_at_minor'] = $best['compare_at_minor'] ?? null;
+                    $r['currency'] = $best['currency'] ?? 'NGN';
+                    $r['vendor_name'] = $best['vendor_name'] ?? 'Official Store';
+                    $vId = (string) ($best['variant_id'] ?? '');
+                    $r['stock_left'] = $vId !== '' && isset($stockByVariant[$vId]) ? $stockByVariant[$vId] : 25;
+                }
+                unset($r);
+            }
+
             $items = array_map(fn ($r) => $this->mapRowToProduct($r), $rows);
 
             return [
                 'items' => $items,
                 'total' => count($items),
-                'source' => 'database_postgres',
+                'source' => 'database_' . $this->schema->getDriver(),
             ];
         } catch (\Throwable) {
             return [
@@ -138,8 +186,15 @@ class CatalogService
     {
         try {
             $this->schema->ensureDatabaseReady();
-            $pdo = DB::connection('pgsql')->getPdo();
+            $pdo = $this->schema->getPdo();
+            $driver = $this->schema->getDriver();
+            $mpTbl = $this->schema->table('catalog.master_products');
+            $catTbl = $this->schema->table('catalog.categories');
+            $varTbl = $this->schema->table('catalog.variants');
+            $offerTbl = $this->schema->table('offers.offers');
+            $vendorTbl = $this->schema->table('vendor.vendors');
 
+            $idExpr = $driver === 'pgsql' ? 'mp.id::text = ?' : 'mp.id = ?';
             $sql = "
                 SELECT
                     mp.id,
@@ -151,28 +206,10 @@ class CatalogService
                     mp.reviews_count,
                     mp.attributes,
                     c.slug as category_slug,
-                    c.name as category_name,
-                    o.id as offer_id,
-                    o.price_minor,
-                    o.compare_at_minor,
-                    o.currency,
-                    v.id as vendor_id,
-                    v.business_name as vendor_name,
-                    v.tier as vendor_tier,
-                    v.rating as vendor_rating
-                FROM catalog.master_products mp
-                JOIN catalog.categories c ON c.id = mp.category_id
-                LEFT JOIN LATERAL (
-                    SELECT id FROM catalog.variants WHERE master_product_id = mp.id LIMIT 1
-                ) var ON true
-                LEFT JOIN LATERAL (
-                    SELECT id, vendor_id, price_minor, compare_at_minor, currency
-                    FROM offers.offers
-                    WHERE variant_id = var.id AND status = 'active'
-                    ORDER BY price_minor ASC LIMIT 1
-                ) o ON true
-                LEFT JOIN vendor.vendors v ON v.id = o.vendor_id
-                WHERE mp.id::text = ? OR mp.title ILIKE ?
+                    c.name as category_name
+                FROM {$mpTbl} mp
+                JOIN {$catTbl} c ON c.id = mp.category_id
+                WHERE {$idExpr} OR LOWER(mp.title) = LOWER(?)
                 LIMIT 1
             ";
 
@@ -181,8 +218,28 @@ class CatalogService
             $row = $stmt->fetch(\PDO::FETCH_ASSOC);
 
             if ($row) {
-                $priceNgn = !empty($row['price_minor']) ? (int) round(((float) $row['price_minor']) / 100) : 0;
-                $compareAtNgn = !empty($row['compare_at_minor']) ? (int) round(((float) $row['compare_at_minor']) / 100) : null;
+                $offerStmt = $pdo->prepare("
+                    SELECT
+                        o.id as offer_id,
+                        o.price_minor,
+                        o.compare_at_minor,
+                        o.currency,
+                        v.id as vendor_id,
+                        v.business_name as vendor_name,
+                        v.tier as vendor_tier,
+                        v.rating as vendor_rating
+                    FROM {$varTbl} var
+                    LEFT JOIN {$offerTbl} o ON o.variant_id = var.id AND o.status = 'active'
+                    LEFT JOIN {$vendorTbl} v ON v.id = o.vendor_id
+                    WHERE var.master_product_id = ?
+                    ORDER BY o.price_minor ASC
+                    LIMIT 1
+                ");
+                $offerStmt->execute([$row['id']]);
+                $offer = $offerStmt->fetch(\PDO::FETCH_ASSOC) ?: [];
+
+                $priceNgn = !empty($offer['price_minor']) ? (int) round(((float) $offer['price_minor']) / 100) : 0;
+                $compareAtNgn = !empty($offer['compare_at_minor']) ? (int) round(((float) $offer['compare_at_minor']) / 100) : null;
                 $image = $row['image_url'] ?: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=900&q=85';
 
                 return [
@@ -200,8 +257,8 @@ class CatalogService
                         'oldPriceUsd' => $compareAtNgn !== null ? (int) round($compareAtNgn / 1400) : null,
                         'image' => $image,
                         'gallery' => [$image],
-                        'storeName' => $row['vendor_name'] ?: 'Verified Merchant',
-                        'vendorTier' => $row['vendor_tier'] ?: 'tier_1',
+                        'storeName' => $offer['vendor_name'] ?? 'Verified Merchant',
+                        'vendorTier' => $offer['vendor_tier'] ?? 'tier_1',
                         'vendorRating' => 4.9,
                         'vendorLocation' => 'Kaduna Hub',
                         'rating' => (float) ($row['rating'] ?? 5.0) ?: 5.0,
@@ -227,11 +284,11 @@ class CatalogService
                         'highlights' => [],
                         'variants' => [],
                     ],
-                    'source' => 'database_postgres',
+                    'source' => 'database_' . $driver,
                 ];
             }
 
-            return ['product' => null, 'source' => 'database_postgres'];
+            return ['product' => null, 'source' => 'database_' . $driver];
         } catch (\Throwable) {
             return ['product' => null, 'source' => 'fallback_resilient'];
         }
@@ -241,7 +298,9 @@ class CatalogService
     {
         try {
             $this->schema->ensureDatabaseReady();
-            $pdo = DB::connection('pgsql')->getPdo();
+            $pdo = $this->schema->getPdo();
+            $catTbl = $this->schema->table('catalog.categories');
+            $mpTbl = $this->schema->table('catalog.master_products');
 
             $sql = "
                 SELECT
@@ -250,8 +309,8 @@ class CatalogService
                     c.name,
                     c.icon_url,
                     COUNT(mp.id) as product_count
-                FROM catalog.categories c
-                LEFT JOIN catalog.master_products mp ON mp.category_id = c.id AND mp.status = 'published'
+                FROM {$catTbl} c
+                LEFT JOIN {$mpTbl} mp ON mp.category_id = c.id AND mp.status = 'published'
                 GROUP BY c.id, c.slug, c.name, c.icon_url
                 ORDER BY c.name ASC
             ";

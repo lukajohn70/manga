@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use Illuminate\Support\Facades\Cache;
-use Illuminate\Support\Facades\DB;
 
 class AuthService
 {
@@ -28,14 +27,15 @@ class AuthService
 
             try {
                 $this->schema->ensureDatabaseReady();
-                $pdo = DB::connection('pgsql')->getPdo();
+                $pdo = $this->schema->getPdo();
+                $usersTbl = $this->schema->table('identity.users');
 
-                $stmt = $pdo->prepare('
+                $stmt = $pdo->prepare("
                     SELECT id, name, email, phone, role, password_hash, status
-                    FROM identity.users
-                    WHERE email ILIKE ?
+                    FROM {$usersTbl}
+                    WHERE LOWER(email) = LOWER(?)
                     LIMIT 1
-                ');
+                ");
                 $stmt->execute([$cleanEmail]);
                 $row = $stmt->fetch(\PDO::FETCH_ASSOC);
 
@@ -45,7 +45,7 @@ class AuthService
                         $initialPwd = $this->schema->getAdminInitialPassword();
                         if ($cleanEmail === DatabaseSchemaService::ADMIN_EMAIL && $password === $initialPwd) {
                             $upgraded = $this->security->hashPassword($password);
-                            $up = $pdo->prepare('UPDATE identity.users SET password_hash = ? WHERE id = ?');
+                            $up = $pdo->prepare("UPDATE {$usersTbl} SET password_hash = ? WHERE id = ?");
                             @$up->execute([$upgraded, $row['id']]);
                             $isValid = true;
                         } else {
@@ -53,11 +53,10 @@ class AuthService
                         }
                     }
 
-                    // Upgrade legacy sha256 hashes seamlessly
                     if (preg_match('/^[a-f0-9]{64}$/i', (string) $row['password_hash'])) {
                         try {
                             $upgraded = $this->security->hashPassword($password);
-                            $up = $pdo->prepare('UPDATE identity.users SET password_hash = ? WHERE id = ?');
+                            $up = $pdo->prepare("UPDATE {$usersTbl} SET password_hash = ? WHERE id = ?");
                             $up->execute([$upgraded, $row['id']]);
                         } catch (\Throwable) {
                         }
@@ -83,7 +82,7 @@ class AuthService
                     ];
                 }
             } catch (\Throwable) {
-                // Fall back to local cache store when PostgreSQL is unreachable
+                // Fall back to local cache store when database is unreachable
             }
 
             $fallbackUsers = $this->getFallbackUsers();
@@ -121,7 +120,7 @@ class AuthService
             $otp = (string) random_int(100000, 999999);
             $token = bin2hex(random_bytes(32));
             $expiresAtTs = time() + 15 * 60;
-            $expiresAtIso = gmdate('Y-m-d\TH:i:s\Z', $expiresAtTs);
+            $expiresAtSql = gmdate('Y-m-d H:i:s', $expiresAtTs);
 
             Cache::put('fallback_otp:' . sha1($cleanEmail), [
                 'email' => $cleanEmail,
@@ -132,19 +131,28 @@ class AuthService
 
             try {
                 $this->schema->ensureDatabaseReady();
-                $pdo = DB::connection('pgsql')->getPdo();
+                $pdo = $this->schema->getPdo();
+                $usersTbl = $this->schema->table('identity.users');
+                $verifTbl = $this->schema->table('identity.email_verifications');
 
-                $chk = $pdo->prepare('SELECT id FROM identity.users WHERE email ILIKE ? LIMIT 1');
+                $chk = $pdo->prepare("SELECT id FROM {$usersTbl} WHERE LOWER(email) = LOWER(?) LIMIT 1");
                 $chk->execute([$cleanEmail]);
                 if ($chk->fetch(\PDO::FETCH_ASSOC)) {
                     return ['success' => false, 'message' => 'An account with this email address already exists. Please sign in.'];
                 }
 
-                $ins = $pdo->prepare('
-                    INSERT INTO identity.email_verifications (email, otp_code, verification_token, expires_at)
-                    VALUES (?, ?, ?, ?)
-                ');
-                $ins->execute([$cleanEmail, $otp, $token, $expiresAtIso]);
+                $ins = $pdo->prepare("
+                    INSERT INTO {$verifTbl} (id, email, otp_code, verification_token, expires_at, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                ");
+                $ins->execute([
+                    SecurityService::generateUuidV4(),
+                    $cleanEmail,
+                    $otp,
+                    $token,
+                    $expiresAtSql,
+                    gmdate('Y-m-d H:i:s'),
+                ]);
             } catch (\Throwable) {
             }
 
@@ -176,24 +184,25 @@ class AuthService
 
             try {
                 $this->schema->ensureDatabaseReady();
-                $pdo = DB::connection('pgsql')->getPdo();
+                $pdo = $this->schema->getPdo();
+                $verifTbl = $this->schema->table('identity.email_verifications');
 
-                $stmt = $pdo->prepare('
+                $stmt = $pdo->prepare("
                     SELECT id, verification_token, expires_at, verified_at
-                    FROM identity.email_verifications
-                    WHERE email ILIKE ? AND otp_code = ?
+                    FROM {$verifTbl}
+                    WHERE LOWER(email) = LOWER(?) AND otp_code = ?
                     ORDER BY created_at DESC
                     LIMIT 1
-                ');
+                ");
                 $stmt->execute([$cleanEmail, $cleanOtp]);
                 $record = $stmt->fetch(\PDO::FETCH_ASSOC);
 
                 if ($record) {
-                    if (strtotime((string) $record['expires_at']) < time()) {
+                    if (strtotime((string) $record['expires_at'] . ' UTC') < time()) {
                         return ['success' => false, 'message' => 'This verification code has expired. Please request a new code.'];
                     }
-                    $up = $pdo->prepare('UPDATE identity.email_verifications SET verified_at = NOW() WHERE id = ?');
-                    $up->execute([$record['id']]);
+                    $up = $pdo->prepare("UPDATE {$verifTbl} SET verified_at = ? WHERE id = ?");
+                    $up->execute([gmdate('Y-m-d H:i:s'), $record['id']]);
 
                     return [
                         'success' => true,
@@ -246,14 +255,16 @@ class AuthService
 
             try {
                 $this->schema->ensureDatabaseReady();
-                $pdo = DB::connection('pgsql')->getPdo();
+                $pdo = $this->schema->getPdo();
+                $usersTbl = $this->schema->table('identity.users');
+                $verifTbl = $this->schema->table('identity.email_verifications');
 
                 if ($verificationToken) {
-                    $vStmt = $pdo->prepare('
-                        SELECT id FROM identity.email_verifications
-                        WHERE email ILIKE ? AND verification_token = ? AND verified_at IS NOT NULL
+                    $vStmt = $pdo->prepare("
+                        SELECT id FROM {$verifTbl}
+                        WHERE LOWER(email) = LOWER(?) AND verification_token = ? AND verified_at IS NOT NULL
                         ORDER BY verified_at DESC LIMIT 1
-                    ');
+                    ");
                     $vStmt->execute([$cleanEmail, $verificationToken]);
                     if (!$vStmt->fetch(\PDO::FETCH_ASSOC)) {
                         $fb = Cache::get('fallback_otp:' . sha1($cleanEmail));
@@ -263,29 +274,28 @@ class AuthService
                     }
                 }
 
-                $chk = $pdo->prepare('SELECT id FROM identity.users WHERE email ILIKE ? LIMIT 1');
+                $chk = $pdo->prepare("SELECT id FROM {$usersTbl} WHERE LOWER(email) = LOWER(?) LIMIT 1");
                 $chk->execute([$cleanEmail]);
                 if ($chk->fetch(\PDO::FETCH_ASSOC)) {
                     return ['success' => false, 'message' => 'An account with this email address already exists.'];
                 }
 
+                $userId = SecurityService::generateUuidV4();
                 $ins = $pdo->prepare("
-                    INSERT INTO identity.users (email, phone, name, role, password_hash, status)
-                    VALUES (?, ?, ?, 'buyer', ?, 'active')
-                    RETURNING id, email, phone, name, role, status
+                    INSERT INTO {$usersTbl} (id, email, phone, name, role, password_hash, status, created_at)
+                    VALUES (?, ?, ?, ?, 'buyer', ?, 'active', ?)
                 ");
-                $ins->execute([$cleanEmail, $phone, $name, $pwdHash]);
-                $row = $ins->fetch(\PDO::FETCH_ASSOC);
+                $ins->execute([$userId, $cleanEmail, $phone, $name, $pwdHash, gmdate('Y-m-d H:i:s')]);
 
                 return [
                     'success' => true,
                     'user' => [
-                        'id' => (string) $row['id'],
-                        'name' => (string) $row['name'],
-                        'email' => (string) $row['email'],
-                        'phone' => (string) $row['phone'],
+                        'id' => $userId,
+                        'name' => $name,
+                        'email' => $cleanEmail,
+                        'phone' => $phone,
                         'role' => 'BUYER',
-                        'status' => (string) $row['status'],
+                        'status' => 'active',
                     ],
                 ];
             } catch (\Throwable) {
@@ -322,22 +332,29 @@ class AuthService
             }
 
             $reset = $this->security->createPasswordResetToken();
+            $expiresAtSql = gmdate('Y-m-d H:i:s', time() + 15 * 60);
 
             try {
                 $this->schema->ensureDatabaseReady();
-                $pdo = DB::connection('pgsql')->getPdo();
+                $pdo = $this->schema->getPdo();
+                $usersTbl = $this->schema->table('identity.users');
+                $resetsTbl = $this->schema->table('identity.password_resets');
 
-                $uStmt = $pdo->prepare('SELECT id FROM identity.users WHERE email ILIKE ? LIMIT 1');
+                $uStmt = $pdo->prepare("SELECT id FROM {$usersTbl} WHERE LOWER(email) = LOWER(?) LIMIT 1");
                 $uStmt->execute([$cleanEmail]);
                 if (!$uStmt->fetch(\PDO::FETCH_ASSOC)) {
                     if ($cleanEmail === DatabaseSchemaService::ADMIN_EMAIL) {
                         $initialHash = $this->security->hashPassword($this->schema->getAdminInitialPassword());
                         $insAdmin = $pdo->prepare("
-                            INSERT INTO identity.users (email, phone, name, role, password_hash, status)
-                            VALUES (?, '+234 800 000 0000', 'Luka John', 'admin', ?, 'active')
-                            ON CONFLICT (email) DO NOTHING
+                            INSERT INTO {$usersTbl} (id, email, phone, name, role, password_hash, status, created_at)
+                            VALUES (?, ?, '+234 800 000 0000', 'Luka John', 'admin', ?, 'active', ?)
                         ");
-                        @$insAdmin->execute([$cleanEmail, $initialHash]);
+                        @$insAdmin->execute([
+                            SecurityService::generateUuidV4(),
+                            $cleanEmail,
+                            $initialHash,
+                            gmdate('Y-m-d H:i:s'),
+                        ]);
                     } else {
                         return [
                             'success' => true,
@@ -346,11 +363,17 @@ class AuthService
                     }
                 }
 
-                $ins = $pdo->prepare('
-                    INSERT INTO identity.password_resets (email, token_hash, expires_at)
-                    VALUES (?, ?, ?)
-                ');
-                $ins->execute([$cleanEmail, $reset['hash'], $reset['expiresAt']]);
+                $ins = $pdo->prepare("
+                    INSERT INTO {$resetsTbl} (id, email, token_hash, expires_at, created_at)
+                    VALUES (?, ?, ?, ?, ?)
+                ");
+                $ins->execute([
+                    SecurityService::generateUuidV4(),
+                    $cleanEmail,
+                    $reset['hash'],
+                    $expiresAtSql,
+                    gmdate('Y-m-d H:i:s'),
+                ]);
             } catch (\Throwable) {
                 Cache::put('fallback_reset:' . $reset['hash'], [
                     'email' => $cleanEmail,
@@ -390,15 +413,17 @@ class AuthService
 
             try {
                 $this->schema->ensureDatabaseReady();
-                $pdo = DB::connection('pgsql')->getPdo();
+                $pdo = $this->schema->getPdo();
+                $usersTbl = $this->schema->table('identity.users');
+                $resetsTbl = $this->schema->table('identity.password_resets');
 
-                $stmt = $pdo->prepare('
+                $stmt = $pdo->prepare("
                     SELECT id, email, expires_at, used_at
-                    FROM identity.password_resets
+                    FROM {$resetsTbl}
                     WHERE token_hash = ?
                     ORDER BY created_at DESC
                     LIMIT 1
-                ');
+                ");
                 $stmt->execute([$tokenHash]);
                 $record = $stmt->fetch(\PDO::FETCH_ASSOC);
 
@@ -406,7 +431,7 @@ class AuthService
                     if (!empty($record['used_at'])) {
                         return ['success' => false, 'message' => 'This password reset link has already been used.'];
                     }
-                    if (strtotime((string) $record['expires_at']) < time()) {
+                    if (strtotime((string) $record['expires_at'] . ' UTC') < time()) {
                         return ['success' => false, 'message' => 'This password reset link has expired. Please request a new one.'];
                     }
 
@@ -414,26 +439,31 @@ class AuthService
 
                     $pdo->beginTransaction();
                     try {
-                        $up = $pdo->prepare('UPDATE identity.users SET password_hash = ? WHERE email ILIKE ? RETURNING id, email');
-                        $up->execute([$newHash, $targetEmail]);
-                        $updated = $up->fetch(\PDO::FETCH_ASSOC);
+                        $uChk = $pdo->prepare("SELECT id FROM {$usersTbl} WHERE LOWER(email) = LOWER(?) LIMIT 1");
+                        $uChk->execute([$targetEmail]);
+                        $uRow = $uChk->fetch(\PDO::FETCH_ASSOC);
 
-                        if (!$updated) {
-                            if ($targetEmail === DatabaseSchemaService::ADMIN_EMAIL) {
-                                $ins = $pdo->prepare("
-                                    INSERT INTO identity.users (email, phone, name, role, password_hash, status)
-                                    VALUES (?, '+234 800 000 0000', 'Luka John', 'admin', ?, 'active')
-                                    ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash
-                                ");
-                                $ins->execute([$targetEmail, $newHash]);
-                            } else {
-                                $pdo->rollBack();
-                                return ['success' => false, 'message' => 'Account not found for this reset link.'];
-                            }
+                        if ($uRow) {
+                            $up = $pdo->prepare("UPDATE {$usersTbl} SET password_hash = ? WHERE id = ?");
+                            $up->execute([$newHash, $uRow['id']]);
+                        } elseif ($targetEmail === DatabaseSchemaService::ADMIN_EMAIL) {
+                            $ins = $pdo->prepare("
+                                INSERT INTO {$usersTbl} (id, email, phone, name, role, password_hash, status, created_at)
+                                VALUES (?, ?, '+234 800 000 0000', 'Luka John', 'admin', ?, 'active', ?)
+                            ");
+                            $ins->execute([
+                                SecurityService::generateUuidV4(),
+                                $targetEmail,
+                                $newHash,
+                                gmdate('Y-m-d H:i:s'),
+                            ]);
+                        } else {
+                            $pdo->rollBack();
+                            return ['success' => false, 'message' => 'Account not found for this reset link.'];
                         }
 
-                        $mark = $pdo->prepare('UPDATE identity.password_resets SET used_at = NOW() WHERE id = ?');
-                        $mark->execute([$record['id']]);
+                        $mark = $pdo->prepare("UPDATE {$resetsTbl} SET used_at = ? WHERE id = ?");
+                        $mark->execute([gmdate('Y-m-d H:i:s'), $record['id']]);
                         $pdo->commit();
                     } catch (\Throwable $txnErr) {
                         if ($pdo->inTransaction()) {

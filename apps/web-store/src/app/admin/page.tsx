@@ -431,7 +431,7 @@ export default function AdminHubPage() {
                 <i className="fas fa-database text-[#B5532E]"></i>
               </div>
               <div className="text-lg font-bold text-[#1D1917] mt-2 tracking-tight">
-                {diagnostics?.database || 'PostgreSQL'}
+                {diagnostics?.database || 'MySQL'}
               </div>
               <div className="text-[11px] text-[#78716C] mt-1 flex items-center gap-1">
                 <span
@@ -505,7 +505,7 @@ export default function AdminHubPage() {
                   : 'border-transparent text-[#78716C] hover:text-[#1D1917]'
               }`}
             >
-              PostgreSQL Tables
+              Database Tables
             </button>
             <button
               type="button"
@@ -538,7 +538,7 @@ export default function AdminHubPage() {
               <div className="bg-white p-6 rounded-2xl border border-[#E7D5BC] shadow-xs">
                 <h3 className="text-sm font-bold text-[#1A1512] mb-4 flex items-center gap-2">
                   <i className="fas fa-server text-[#B5532E]"></i>
-                  <span>PostgreSQL Environment Status</span>
+                  <span>Database Environment Status</span>
                 </h3>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
                   <div className="p-3.5 bg-[#FAF7F2] rounded-xl border border-[#E7D5BC]/60 space-y-1">
@@ -559,7 +559,7 @@ export default function AdminHubPage() {
                   <div className="p-3.5 bg-[#FAF7F2] rounded-xl border border-[#E7D5BC]/60 space-y-1">
                     <span className="text-[#8C8279] block">Target Connection Host</span>
                     <span className="font-mono text-[11px] text-[#1A1512] font-semibold break-all">
-                      {diagnostics?.host || 'postgres://gwylvxeo_manga_user:****@127.0.0.1:5432/gwylvxeo_manga'}
+                      {diagnostics?.host || 'mysql://gwylvxeo_manga_user:****@127.0.0.1:3306/gwylvxeo_manga'}
                     </span>
                   </div>
 
@@ -586,7 +586,7 @@ export default function AdminHubPage() {
                   <span>Architecture & Domain Routing</span>
                 </h3>
                 <p className="text-xs text-[#8C8279] leading-relaxed mb-4">
-                  MANGA is built as an enterprise event-driven marketplace monorepo. On production, all microservices share the centralized PostgreSQL engine for zero-drift inventory, transactions, and role enforcement.
+                  MANGA is built as an enterprise event-driven marketplace monorepo. On production, all API services share the centralized MySQL engine for zero-drift inventory, transactions, and role enforcement.
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
                   <div className="p-3 rounded-xl bg-[#FAF7F2] border border-[#E7D5BC]">

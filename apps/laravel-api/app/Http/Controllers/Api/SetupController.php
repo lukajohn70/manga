@@ -5,10 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Services\DatabaseSchemaService;
 use App\Services\SecurityService;
-use App\Support\EnvLoader;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
 class SetupController extends Controller
 {
@@ -37,10 +35,10 @@ class SetupController extends Controller
             if (!$conn['connected']) {
                 return response()->json([
                     'success' => false,
-                    'database' => 'PostgreSQL',
+                    'database' => $conn['engine'] ?? $this->schema->getEngineLabel(),
                     'driverInstalled' => $conn['driverInstalled'],
                     'connected' => false,
-                    'error' => 'Database connection failed',
+                    'error' => $conn['error'] ?? 'Database connection failed',
                     'configuredTarget' => $conn['sanitizedUrl'] ?? 'not_configured',
                 ]);
             }
@@ -53,7 +51,7 @@ class SetupController extends Controller
                 $this->schema->ensureDatabaseReady($force);
             }
 
-            $tables = [
+            $logicalTables = [
                 'catalog.categories',
                 'catalog.master_products',
                 'catalog.variants',
@@ -65,37 +63,33 @@ class SetupController extends Controller
             ];
 
             $counts = [];
-            $pdo = DB::connection('pgsql')->getPdo();
-            foreach ($tables as $table) {
+            $pdo = $this->schema->getPdo();
+            foreach ($logicalTables as $logical) {
+                $physical = $this->schema->table($logical);
                 try {
-                    $row = $pdo->query("SELECT COUNT(*) as count FROM {$table}")->fetch(\PDO::FETCH_ASSOC);
-                    $counts[$table] = (int) ($row['count'] ?? 0);
+                    $row = $pdo->query("SELECT COUNT(*) as count FROM {$physical}")->fetch(\PDO::FETCH_ASSOC);
+                    $counts[$logical] = (int) ($row['count'] ?? 0);
                 } catch (\Throwable) {
-                    $counts[$table] = -1;
+                    $counts[$logical] = -1;
                 }
             }
 
             $adminUserExists = false;
             try {
-                $st = $pdo->prepare('SELECT email, role FROM identity.users WHERE email ILIKE ? LIMIT 1');
+                $usersTbl = $this->schema->table('identity.users');
+                $st = $pdo->prepare("SELECT email, role FROM {$usersTbl} WHERE LOWER(email) = LOWER(?) LIMIT 1");
                 $st->execute([DatabaseSchemaService::ADMIN_EMAIL]);
                 $adminUserExists = (bool) $st->fetch(\PDO::FETCH_ASSOC);
             } catch (\Throwable) {
             }
 
-            $rawUrl = EnvLoader::getRawDatabaseUrl();
-            $cleanUrl = EnvLoader::sanitizeConnectionString($rawUrl);
-            $maskedHost = $cleanUrl !== ''
-                ? (preg_replace('/:[^:@]*@/', ':****@', $cleanUrl) ?? $cleanUrl)
-                : 'configured via environment';
-
             return response()->json([
                 'success' => true,
-                'database' => 'PostgreSQL',
+                'database' => $conn['engine'] ?? $this->schema->getEngineLabel(),
                 'connected' => true,
                 'driverInstalled' => true,
                 'version' => $conn['version'] ?? null,
-                'host' => $maskedHost,
+                'host' => $this->schema->getMaskedTarget(),
                 'purgeMessage' => $purgeMessage,
                 'adminEmail' => DatabaseSchemaService::ADMIN_EMAIL,
                 'adminConfigured' => $adminUserExists,
@@ -134,7 +128,7 @@ class SetupController extends Controller
 
             $result = $this->schema->ensureDatabaseReady();
             return response()->json([
-                'success' => true,
+                'success' => $result['initialized'] ?? true,
                 'message' => $result['message'],
             ]);
         } catch (\Throwable) {

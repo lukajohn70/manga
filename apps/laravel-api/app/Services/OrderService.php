@@ -2,8 +2,6 @@
 
 namespace App\Services;
 
-use Illuminate\Support\Facades\DB;
-
 class OrderService
 {
     public function __construct(private readonly DatabaseSchemaService $schema)
@@ -16,11 +14,16 @@ class OrderService
         $paymentRef = !empty($input['paymentRef'])
             ? (string) $input['paymentRef']
             : ('PSK-' . strtoupper(base_convert((string) ((int) (microtime(true) * 1000)), 10, 36)));
-        $now = gmdate('Y-m-d\TH:i:s\Z');
+        $nowIso = gmdate('Y-m-d\TH:i:s\Z');
+        $nowSql = gmdate('Y-m-d H:i:s');
+        $etaSql = gmdate('Y-m-d H:i:s', time() + 86400);
 
         try {
             $this->schema->ensureDatabaseReady();
-            $pdo = DB::connection('pgsql')->getPdo();
+            $pdo = $this->schema->getPdo();
+            $ordersTbl = $this->schema->table('orders.orders');
+            $linesTbl = $this->schema->table('orders.order_lines');
+            $shipTbl = $this->schema->table('shipping.shipments');
 
             $pdo->beginTransaction();
             try {
@@ -28,16 +31,17 @@ class OrderService
                     ? (string) $input['buyerId']
                     : null;
                 $idempotencyKey = 'IDEMP-' . ((int) (microtime(true) * 1000)) . '-' . bin2hex(random_bytes(3));
+                $orderId = SecurityService::generateUuidV4();
 
-                $orderStmt = $pdo->prepare('
-                    INSERT INTO orders.orders (
-                        order_number, buyer_id, buyer_email, status, currency,
+                $orderStmt = $pdo->prepare("
+                    INSERT INTO {$ordersTbl} (
+                        id, order_number, buyer_id, buyer_email, status, currency,
                         totals, address_snapshot, payment_method, payment_ref,
                         idempotency_key, placed_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                    RETURNING id, order_number, status, currency, placed_at
-                ');
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ");
                 $orderStmt->execute([
+                    $orderId,
                     $orderNumber,
                     $buyerId,
                     strtolower(trim((string) $input['buyerEmail'])),
@@ -48,22 +52,21 @@ class OrderService
                     $input['paymentMethod'] ?? 'Paystack Escrow',
                     $paymentRef,
                     $idempotencyKey,
-                    $now,
+                    $nowSql,
                 ]);
-                $orderRow = $orderStmt->fetch(\PDO::FETCH_ASSOC);
-                $orderId = (string) $orderRow['id'];
 
-                $lineStmt = $pdo->prepare('
-                    INSERT INTO orders.order_lines (
-                        order_id, product_id, product_title, seller_name,
+                $lineStmt = $pdo->prepare("
+                    INSERT INTO {$linesTbl} (
+                        id, order_id, product_id, product_title, seller_name,
                         unit_price_minor, currency, qty, image_url
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                ');
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ");
 
                 foreach (($input['items'] ?? []) as $item) {
                     $prodId = (!empty($item['id']) && strlen((string) $item['id']) === 36) ? (string) $item['id'] : null;
                     $unitPriceMinor = (int) round(((float) ($item['priceNgn'] ?? 0)) * 100);
                     $lineStmt->execute([
+                        SecurityService::generateUuidV4(),
                         $orderId,
                         $prodId,
                         (string) ($item['name'] ?? 'Verified Product'),
@@ -78,21 +81,24 @@ class OrderService
                 $initialEvents = [[
                     'status' => 'order_confirmed',
                     'location' => 'Kaduna / Lagos Regional Station',
-                    'time' => $now,
+                    'time' => $nowIso,
                     'description' => 'Payment verified and escrow locked. Vendor preparing package.',
                 ]];
 
                 $shipStmt = $pdo->prepare("
-                    INSERT INTO shipping.shipments (
-                        order_id, tracking_number, carrier, status, estimated_delivery, events
-                    ) VALUES (?, ?, ?, ?, NOW() + INTERVAL '24 hours', ?)
+                    INSERT INTO {$shipTbl} (
+                        id, order_id, tracking_number, carrier, status, estimated_delivery, events, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 ");
                 $shipStmt->execute([
+                    SecurityService::generateUuidV4(),
                     $orderId,
                     $orderNumber,
                     'Manga Express Courier Fleet',
                     'in_transit',
+                    $etaSql,
                     json_encode($initialEvents),
+                    $nowSql,
                 ]);
 
                 $pdo->commit();
@@ -103,8 +109,8 @@ class OrderService
                     'status' => 'confirmed',
                     'currency' => 'NGN',
                     'paymentRef' => $paymentRef,
-                    'placedAt' => $now,
-                    'source' => 'database_postgres',
+                    'placedAt' => $nowIso,
+                    'source' => 'database_' . $this->schema->getDriver(),
                 ];
             } catch (\Throwable $txnErr) {
                 if ($pdo->inTransaction()) {
@@ -119,7 +125,7 @@ class OrderService
                 'status' => 'confirmed',
                 'currency' => 'NGN',
                 'paymentRef' => $paymentRef,
-                'placedAt' => $now,
+                'placedAt' => $nowIso,
                 'source' => 'fallback_resilient',
             ];
         }
@@ -130,7 +136,10 @@ class OrderService
         $cleanRef = trim($orderRef);
         try {
             $this->schema->ensureDatabaseReady();
-            $pdo = DB::connection('pgsql')->getPdo();
+            $pdo = $this->schema->getPdo();
+            $ordersTbl = $this->schema->table('orders.orders');
+            $linesTbl = $this->schema->table('orders.order_lines');
+            $shipTbl = $this->schema->table('shipping.shipments');
 
             $sql = "
                 SELECT
@@ -146,23 +155,10 @@ class OrderService
                     s.carrier,
                     s.status as shipment_status,
                     s.estimated_delivery,
-                    s.events,
-                    COALESCE(json_agg(
-                        json_build_object(
-                            'title', ol.product_title,
-                            'seller', ol.seller_name,
-                            'priceNgn', ol.unit_price_minor / 100,
-                            'qty', ol.qty,
-                            'image', ol.image_url
-                        )
-                    ) FILTER (WHERE ol.id IS NOT NULL), '[]'::json) as items
-                FROM orders.orders o
-                LEFT JOIN shipping.shipments s ON s.order_id = o.id
-                LEFT JOIN orders.order_lines ol ON ol.order_id = o.id
-                WHERE o.order_number ILIKE ?
-                GROUP BY o.id, o.order_number, o.buyer_email, o.status, o.currency, o.totals,
-                         o.address_snapshot, o.payment_method, o.placed_at, s.carrier,
-                         s.status, s.estimated_delivery, s.events
+                    s.events
+                FROM {$ordersTbl} o
+                LEFT JOIN {$shipTbl} s ON s.order_id = o.id
+                WHERE LOWER(o.order_number) = LOWER(?)
                 LIMIT 1
             ";
 
@@ -171,10 +167,24 @@ class OrderService
             $r = $stmt->fetch(\PDO::FETCH_ASSOC);
 
             if ($r) {
+                $lineStmt = $pdo->prepare("
+                    SELECT product_title, seller_name, unit_price_minor, qty, image_url
+                    FROM {$linesTbl}
+                    WHERE order_id = ?
+                ");
+                $lineStmt->execute([$r['order_id']]);
+                $lineRows = $lineStmt->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+                $items = array_map(fn ($l) => [
+                    'title' => $l['product_title'],
+                    'seller' => $l['seller_name'],
+                    'priceNgn' => (int) round(((float) $l['unit_price_minor']) / 100),
+                    'qty' => (int) $l['qty'],
+                    'image' => $l['image_url'],
+                ], $lineRows);
+
                 $totals = is_string($r['totals']) ? (json_decode($r['totals'], true) ?: []) : ($r['totals'] ?? []);
                 $address = is_string($r['address_snapshot']) ? (json_decode($r['address_snapshot'], true) ?: []) : ($r['address_snapshot'] ?? []);
                 $events = is_string($r['events']) ? (json_decode($r['events'], true) ?: []) : ($r['events'] ?? []);
-                $items = is_string($r['items']) ? (json_decode($r['items'], true) ?: []) : ($r['items'] ?? []);
 
                 return [
                     'orderNumber' => $r['order_number'],
@@ -192,7 +202,7 @@ class OrderService
                         'estimatedDelivery' => $r['estimated_delivery'] ?: 'Tomorrow by 5:00 PM',
                         'events' => $events,
                     ]],
-                    'source' => 'database_postgres',
+                    'source' => 'database_' . $this->schema->getDriver(),
                 ];
             }
         } catch (\Throwable) {
@@ -205,7 +215,9 @@ class OrderService
     {
         try {
             $this->schema->ensureDatabaseReady();
-            $pdo = DB::connection('pgsql')->getPdo();
+            $pdo = $this->schema->getPdo();
+            $ordersTbl = $this->schema->table('orders.orders');
+            $linesTbl = $this->schema->table('orders.order_lines');
 
             $sql = "
                 SELECT
@@ -216,20 +228,9 @@ class OrderService
                     o.totals,
                     o.address_snapshot,
                     o.payment_method,
-                    o.placed_at,
-                    COALESCE(json_agg(
-                        json_build_object(
-                            'title', ol.product_title,
-                            'seller', ol.seller_name,
-                            'priceNgn', ol.unit_price_minor / 100,
-                            'qty', ol.qty,
-                            'image', ol.image_url
-                        )
-                    ) FILTER (WHERE ol.id IS NOT NULL), '[]'::json) as items
-                FROM orders.orders o
-                LEFT JOIN orders.order_lines ol ON ol.order_id = o.id
-                WHERE o.buyer_email ILIKE ?
-                GROUP BY o.id, o.order_number, o.status, o.currency, o.totals, o.address_snapshot, o.payment_method, o.placed_at
+                    o.placed_at
+                FROM {$ordersTbl} o
+                WHERE LOWER(o.buyer_email) = LOWER(?)
                 ORDER BY o.placed_at DESC
                 LIMIT 20
             ";
@@ -238,10 +239,34 @@ class OrderService
             $stmt->execute([strtolower(trim($email))]);
             $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC) ?: [];
 
-            return array_map(function ($r) {
+            if (count($rows) === 0) {
+                return [];
+            }
+
+            $orderIds = array_map(fn ($r) => (string) $r['order_id'], $rows);
+            $placeholders = implode(',', array_fill(0, count($orderIds), '?'));
+            $lineStmt = $pdo->prepare("
+                SELECT order_id, product_title, seller_name, unit_price_minor, qty, image_url
+                FROM {$linesTbl}
+                WHERE order_id IN ({$placeholders})
+            ");
+            $lineStmt->execute($orderIds);
+            $itemsByOrder = [];
+            foreach ($lineStmt->fetchAll(\PDO::FETCH_ASSOC) as $l) {
+                $oid = (string) $l['order_id'];
+                $itemsByOrder[$oid][] = [
+                    'title' => $l['product_title'],
+                    'seller' => $l['seller_name'],
+                    'priceNgn' => (int) round(((float) $l['unit_price_minor']) / 100),
+                    'qty' => (int) $l['qty'],
+                    'image' => $l['image_url'],
+                ];
+            }
+
+            return array_map(function ($r) use ($itemsByOrder) {
                 $totals = is_string($r['totals']) ? (json_decode($r['totals'], true) ?: []) : ($r['totals'] ?? []);
                 $address = is_string($r['address_snapshot']) ? (json_decode($r['address_snapshot'], true) ?: []) : ($r['address_snapshot'] ?? []);
-                $items = is_string($r['items']) ? (json_decode($r['items'], true) ?: []) : ($r['items'] ?? []);
+                $items = $itemsByOrder[(string) $r['order_id']] ?? [];
                 $totalNgn = $totals['totalNgn'] ?? $totals['grandTotal'] ?? 0;
 
                 return [

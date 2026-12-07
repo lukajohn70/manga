@@ -8,7 +8,6 @@ use App\Services\EmailService;
 use App\Services\SecurityService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 
 class VendorController extends Controller
 {
@@ -68,20 +67,22 @@ class VendorController extends Controller
             if (!$conn['driverInstalled']) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'PostgreSQL PDO driver (pdo_pgsql) is not enabled in PHP. Enable pdo_pgsql in cPanel Select PHP Version.',
+                    'message' => $conn['error'] ?? 'Database PDO driver is not enabled on the server.',
                 ], 503);
             }
             if (!$conn['connected']) {
                 return response()->json([
                     'success' => false,
-                    'message' => 'PostgreSQL database is currently unreachable. Please verify database credentials in .env.',
+                    'message' => ($conn['engine'] ?? 'Database') . ' connection unavailable. Please verify credentials in .env.',
                 ], 503);
             }
 
             $this->schema->ensureDatabaseReady();
-            $pdo = DB::connection('pgsql')->getPdo();
+            $pdo = $this->schema->getPdo();
+            $usersTbl = $this->schema->table('identity.users');
+            $vendorsTbl = $this->schema->table('vendor.vendors');
 
-            $userStmt = $pdo->prepare('SELECT id, role, email FROM identity.users WHERE email ILIKE ? LIMIT 1');
+            $userStmt = $pdo->prepare("SELECT id, role, email FROM {$usersTbl} WHERE LOWER(email) = LOWER(?) LIMIT 1");
             $userStmt->execute([$cleanEmail]);
             $existingUser = $userStmt->fetch(\PDO::FETCH_ASSOC);
 
@@ -94,14 +95,15 @@ class VendorController extends Controller
                 }
 
                 $userId = (string) $existingUser['id'];
+                $newRole = ((string) ($existingUser['role'] ?? '') === 'admin') ? 'admin' : 'vendor_admin';
                 $upStmt = $pdo->prepare("
-                    UPDATE identity.users
-                    SET role = CASE WHEN role = 'admin' THEN 'admin' ELSE 'vendor_admin' END,
+                    UPDATE {$usersTbl}
+                    SET role = ?,
                         name = COALESCE(NULLIF(name, ''), ?),
                         phone = COALESCE(NULLIF(phone, ''), ?)
                     WHERE id = ?
                 ");
-                $upStmt->execute([$cleanName, $cleanPhone, $userId]);
+                $upStmt->execute([$newRole, $cleanName, $cleanPhone, $userId]);
             } else {
                 $pwdCheck = $this->security->validatePasswordStrength($body['password'] ?? null);
                 if (!$pwdCheck['valid']) {
@@ -111,32 +113,28 @@ class VendorController extends Controller
                     ], 400);
                 }
 
+                $userId = SecurityService::generateUuidV4();
                 $pwdHash = $this->security->hashPassword((string) $body['password']);
                 $insUser = $pdo->prepare("
-                    INSERT INTO identity.users (email, phone, name, role, password_hash, status)
-                    VALUES (?, ?, ?, 'vendor_admin', ?, 'active')
-                    RETURNING id
+                    INSERT INTO {$usersTbl} (id, email, phone, name, role, password_hash, status, created_at)
+                    VALUES (?, ?, ?, ?, 'vendor_admin', ?, 'active', ?)
                 ");
-                $insUser->execute([$cleanEmail, $cleanPhone, $cleanName, $pwdHash]);
-                $row = $insUser->fetch(\PDO::FETCH_ASSOC);
-                $userId = (string) ($row['id'] ?? SecurityService::generateUuidV4());
+                $insUser->execute([$userId, $cleanEmail, $cleanPhone, $cleanName, $pwdHash, gmdate('Y-m-d H:i:s')]);
             }
 
-            $vChk = $pdo->prepare('SELECT id, business_name FROM vendor.vendors WHERE user_id = ? OR business_name ILIKE ? LIMIT 1');
+            $vChk = $pdo->prepare("SELECT id, business_name FROM {$vendorsTbl} WHERE user_id = ? OR LOWER(business_name) = LOWER(?) LIMIT 1");
             $vChk->execute([$userId, $cleanBusiness]);
             $existingVendor = $vChk->fetch(\PDO::FETCH_ASSOC);
 
             if ($existingVendor) {
                 $vendorId = (string) $existingVendor['id'];
             } else {
+                $vendorId = SecurityService::generateUuidV4();
                 $vIns = $pdo->prepare("
-                    INSERT INTO vendor.vendors (user_id, business_name, legal_entity_type, tier, status, rating)
-                    VALUES (?, ?, 'Enterprise Partner', 'tier_1', 'active', 4.95)
-                    RETURNING id
+                    INSERT INTO {$vendorsTbl} (id, user_id, business_name, legal_entity_type, tier, status, rating, created_at)
+                    VALUES (?, ?, ?, 'Enterprise Partner', 'tier_1', 'active', 4.95, ?)
                 ");
-                $vIns->execute([$userId, $cleanBusiness]);
-                $vRow = $vIns->fetch(\PDO::FETCH_ASSOC);
-                $vendorId = (string) ($vRow['id'] ?? ('ven-' . base_convert((string) time(), 10, 36)));
+                $vIns->execute([$vendorId, $userId, $cleanBusiness, gmdate('Y-m-d H:i:s')]);
             }
 
             try {
