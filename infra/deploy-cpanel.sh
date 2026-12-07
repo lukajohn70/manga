@@ -32,6 +32,7 @@ if [ -d "apps/web-store/out" ]; then
     rsync -av --delete \
       --exclude='.env' \
       --exclude='.env.*' \
+      --exclude='.cpanel.yml' \
       --exclude='.htaccess' \
       --exclude='.user.ini' \
       --exclude='php.ini' \
