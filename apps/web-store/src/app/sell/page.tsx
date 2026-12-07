@@ -1,8 +1,9 @@
 'use client';
 
 import * as React from 'react';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { motion } from 'motion/react';
 import { Header } from '../../components/Header';
 import { Footer } from '../../components/Footer';
@@ -11,8 +12,15 @@ import { useStore } from '../../context/StoreContext';
 import { DEV_VENDOR_URL } from '../../lib/portal-urls';
 
 export default function SellOnMangaPage() {
+  const router = useRouter();
   const { user, logoutCustomer, cartCount, wishlistCount } = useStore();
-  const isMerchantLoggedIn = Boolean(user && (user.role === 'VENDOR' || user.role === 'ADMIN'));
+  const isMerchantLoggedIn = Boolean(user && user.role === 'VENDOR');
+
+  useEffect(() => {
+    if (user?.role === 'ADMIN') {
+      router.replace('/admin');
+    }
+  }, [user, router]);
 
   // Registration form state
   const [businessName, setBusinessName] = useState('');
@@ -277,20 +285,12 @@ export default function SellOnMangaPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-                  <Link
-                    href="/account"
-                    className="px-4 py-2.5 rounded-xl bg-white border border-[#EAE3D9] text-[#1D1917] hover:text-[#B5532E] text-xs font-semibold transition flex items-center gap-1.5 no-underline apple-pressable"
+                  <a
+                    href="#add-product"
+                    className="px-4 py-2.5 rounded-xl bg-[#B5532E] hover:bg-[#9E4524] text-white text-xs font-bold transition flex items-center gap-1.5 no-underline apple-pressable"
                   >
-                    <i className="fas fa-bag-shopping text-[#78716C]"></i> Shopper Account
-                  </Link>
-                  {user?.role === 'ADMIN' && (
-                    <Link
-                      href="/admin"
-                      className="px-4 py-2.5 rounded-xl bg-[#161311] text-[#D9A441] border border-[#D9A441]/40 text-xs font-semibold transition flex items-center gap-1.5 no-underline apple-pressable"
-                    >
-                      <i className="fas fa-shield-halved text-[#D9A441]"></i> Admin Hub
-                    </Link>
-                  )}
+                    <i className="fas fa-plus-circle"></i> Add Product
+                  </a>
                   <button
                     type="button"
                     onClick={() => logoutCustomer()}
@@ -299,6 +299,10 @@ export default function SellOnMangaPage() {
                     <i className="fas fa-arrow-right-from-bracket mr-1"></i> Sign Out
                   </button>
                 </div>
+              </div>
+
+              <div className="mb-8">
+                <AddProductPanel id="add-product" />
               </div>
 
               {/* Operational KPI Metrics */}
@@ -392,8 +396,6 @@ export default function SellOnMangaPage() {
                   </div>
                 </div>
               </div>
-
-              <AddProductPanel id="add-product" />
             </div>
           </section>
         )}

@@ -33,6 +33,15 @@ export default function AccountPage() {
   const [city, setCity] = useState(user?.defaultAddress?.city || '');
   const [state, setState] = useState(user?.defaultAddress?.state || '');
 
+  // Enforce strict role separation: send Admin and Merchant users to their designated dashboards
+  useEffect(() => {
+    if (user?.role === 'ADMIN') {
+      router.replace('/admin');
+    } else if (user?.role === 'VENDOR') {
+      router.replace('/sell');
+    }
+  }, [user, router]);
+
   // Handle hash deep-linking (e.g. /account#orders)
   useEffect(() => {
     if (typeof window !== 'undefined' && window.location.hash) {
@@ -57,7 +66,7 @@ export default function AccountPage() {
     setIsEditingAddress(false);
   };
 
-  if (!user) {
+  if (!user || user.role !== 'BUYER') {
     return (
       <div className="min-h-screen flex flex-col bg-[#FAF7F2] text-[#1D1917]">
         <Header cartCount={cartCount} wishlistCount={wishlistCount} />
@@ -124,26 +133,12 @@ export default function AccountPage() {
                       {user.name}
                     </h1>
                     <span className="px-2.5 py-0.5 rounded-full bg-white/10 text-[#E7D5BC] border border-white/15 text-[10px] font-semibold tracking-wider">
-                      {user.role === 'ADMIN' ? 'Platform Admin' : user.role === 'VENDOR' ? 'Merchant Partner' : 'Verified Buyer'}
+                      Verified Buyer
                     </span>
                   </div>
                   <p className="text-xs text-white/60 mt-1 font-normal">
                     {user.email} • {user.phone || '+234 803 123 4567'}
                   </p>
-                  {user.role !== 'BUYER' && (
-                    <div className="mt-2.5 inline-flex items-center gap-2 px-3 py-1 bg-white/[0.08] rounded-lg text-[11px] text-[#E7D5BC] border border-white/10">
-                      <i className="fas fa-arrow-up-right-from-square text-[10px]"></i>
-                      <span>
-                        Access your dedicated console:{' '}
-                        <Link
-                          href={user.role === 'ADMIN' ? '/admin' : '/sell'}
-                          className="underline font-semibold text-white hover:text-[#E7D5BC]"
-                        >
-                          {user.role === 'ADMIN' ? 'Platform Operations Hub' : 'Merchant Partner Portal'}
-                        </Link>
-                      </span>
-                    </div>
-                  )}
                 </div>
               </div>
 

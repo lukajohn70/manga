@@ -55,10 +55,15 @@ function MerchantLoginContent() {
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [roleMismatch, setRoleMismatch] = useState(false);
 
-  // If already logged in as VENDOR or ADMIN, redirect straight to merchant console
+  // Redirect any already signed-in user to their designated dashboard
   useEffect(() => {
-    if (user && (user.role === 'VENDOR' || user.role === 'ADMIN')) {
+    if (!user) return;
+    if (user.role === 'VENDOR') {
       router.push(redirectTarget);
+    } else if (user.role === 'ADMIN') {
+      router.push('/admin');
+    } else {
+      router.push('/account');
     }
   }, [user, router, redirectTarget]);
 

@@ -47,10 +47,15 @@ function AdminLoginContent() {
   const [resetSuccess, setResetSuccess] = useState<string | null>(null);
   const [signInNotice, setSignInNotice] = useState<string | null>(null);
 
-  // If already authenticated as ADMIN, redirect immediately
+  // Redirect any already authenticated user strictly to their designated dashboard
   useEffect(() => {
-    if (user && user.role === 'ADMIN') {
+    if (!user) return;
+    if (user.role === 'ADMIN') {
       router.push(redirectTarget);
+    } else if (user.role === 'VENDOR') {
+      router.push('/sell');
+    } else {
+      router.push('/account');
     }
   }, [user, router, redirectTarget]);
 

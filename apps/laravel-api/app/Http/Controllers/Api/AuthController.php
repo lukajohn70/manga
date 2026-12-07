@@ -255,10 +255,14 @@ class AuthController extends Controller
             ], 401);
         }
 
-        if (!in_array($authRes['user']['role'], ['VENDOR', 'ADMIN'], true)) {
+        if (($authRes['user']['role'] ?? '') !== 'VENDOR') {
+            $roleLabel = ($authRes['user']['role'] ?? '') === 'ADMIN' ? 'an Administrator' : 'a customer/buyer';
+            $targetMsg = ($authRes['user']['role'] ?? '') === 'ADMIN'
+                ? 'Please sign in at the Admin Operations Console (/admin/login).'
+                : 'Please sign in via the buyer portal or register your store to become a merchant partner.';
             return response()->json([
                 'success' => false,
-                'message' => 'Access restricted: This account is registered as a customer/buyer. Please sign in via the buyer portal or register your store to become a merchant partner.',
+                'message' => "Access restricted: This account is registered as {$roleLabel}. {$targetMsg}",
                 'roleMismatch' => true,
             ], 403);
         }
@@ -288,6 +292,17 @@ class AuthController extends Controller
                 'success' => false,
                 'message' => $authRes['message'] ?? 'Authentication failed. Please check credentials.',
             ], 401);
+        }
+
+        if (($authRes['user']['role'] ?? '') !== 'BUYER') {
+            $portalHint = ($authRes['user']['role'] ?? '') === 'ADMIN'
+                ? 'Admin Console (/admin/login)'
+                : 'Merchant Portal (/merchant/login)';
+            return response()->json([
+                'success' => false,
+                'message' => "Please use your designated sign-in portal: {$portalHint}.",
+                'roleMismatch' => true,
+            ], 403);
         }
 
         $this->security->resetRateLimit($rateKey);

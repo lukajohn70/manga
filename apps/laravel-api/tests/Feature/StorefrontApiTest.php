@@ -306,6 +306,19 @@ class StorefrontApiTest extends TestCase
         $mLogin->assertOk();
         $merchantToken = $mLogin->json('token');
 
+        // Strict single-portal sign-in isolation: merchant cannot sign in via buyer login, admin cannot use merchant/buyer login
+        $this->withHeaders($headers)->postJson('/api/auth', [
+            'action' => 'login',
+            'email' => 'ibrahim.catalog@kadunahub.ng',
+            'password' => 'StrongPass123!',
+        ])->assertStatus(403)->assertJsonPath('roleMismatch', true);
+
+        $this->withHeaders($headers)->postJson('/api/auth', [
+            'action' => 'merchant-login',
+            'email' => 'lukajohn70@gmail.com',
+            'password' => '12',
+        ])->assertStatus(403)->assertJsonPath('roleMismatch', true);
+
         $createRes = $this->withHeaders(array_merge($headers, [
             'Authorization' => "Bearer {$merchantToken}",
         ]))->postJson('/api/products', [

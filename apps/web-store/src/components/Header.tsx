@@ -356,7 +356,13 @@ export const Header: React.FC<HeaderProps> = ({
                   {storeContext?.user ? `Hi, ${storeContext.user.name.split(' ')[0]}` : 'Sign In'}
                   <br />
                   <span className="text-[11px] font-normal text-[#78716C]">
-                    {storeContext?.user ? 'Buyer Account' : 'Account & Orders'}{' '}
+                    {storeContext?.user
+                      ? storeContext.user.role === 'ADMIN'
+                        ? 'Operations Console'
+                        : storeContext.user.role === 'VENDOR'
+                        ? 'Merchant Console'
+                        : 'Buyer Account'
+                      : 'Account & Orders'}{' '}
                     <i className="fas fa-chevron-down text-[9px] ml-0.5"></i>
                   </span>
                 </span>
@@ -417,47 +423,63 @@ export const Header: React.FC<HeaderProps> = ({
                             </button>
                           )}
 
-                          {(storeContext.user.role === 'VENDOR' || storeContext.user.role === 'ADMIN') && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowAccountMenu(false);
-                                router.push('/sell');
-                              }}
-                              className="w-full text-left flex items-center gap-2.5 px-3 py-2 rounded-lg text-[#B5532E] hover:bg-[#FAF7F2] font-semibold border-0 bg-transparent cursor-pointer transition-colors apple-pressable"
-                            >
-                              <i className="fas fa-store text-[#B5532E]"></i> Merchant Partner Console
-                            </button>
+                          {storeContext.user.role === 'VENDOR' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowAccountMenu(false);
+                                  router.push('/sell');
+                                }}
+                                className="w-full text-left flex items-center gap-2.5 px-3 py-2 rounded-lg text-[#B5532E] hover:bg-[#FAF7F2] font-semibold border-0 bg-transparent cursor-pointer transition-colors apple-pressable"
+                              >
+                                <i className="fas fa-store text-[#B5532E]"></i> Merchant Partner Console
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowAccountMenu(false);
+                                  router.push('/sell#add-product');
+                                }}
+                                className="w-full text-left flex items-center gap-2.5 px-3 py-2 rounded-lg text-[#1D1917] hover:bg-[#FAF7F2] hover:text-[#B5532E] font-medium border-0 bg-transparent cursor-pointer transition-colors apple-pressable"
+                              >
+                                <i className="fas fa-plus-circle text-[#B5532E]"></i> Add Product
+                              </button>
+                            </>
                           )}
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowAccountMenu(false);
-                              router.push('/account');
-                            }}
-                            className="w-full text-left flex items-center gap-2.5 px-3 py-2 rounded-lg text-[#1D1917] hover:bg-[#FAF7F2] hover:text-[#B5532E] font-medium border-0 bg-transparent cursor-pointer transition-colors apple-pressable"
-                          >
-                            <i className="fas fa-id-card text-[#78716C]"></i> Account Dashboard
-                          </button>
+                          {storeContext.user.role === 'BUYER' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowAccountMenu(false);
+                                  router.push('/account');
+                                }}
+                                className="w-full text-left flex items-center gap-2.5 px-3 py-2 rounded-lg text-[#1D1917] hover:bg-[#FAF7F2] hover:text-[#B5532E] font-medium border-0 bg-transparent cursor-pointer transition-colors apple-pressable"
+                              >
+                                <i className="fas fa-id-card text-[#78716C]"></i> Account Dashboard
+                              </button>
 
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setShowAccountMenu(false);
-                              router.push('/account#orders');
-                            }}
-                            className="w-full text-left flex items-center justify-between px-3 py-2 rounded-lg text-[#1D1917] hover:bg-[#FAF7F2] hover:text-[#B5532E] font-medium border-0 bg-transparent cursor-pointer transition-colors apple-pressable"
-                          >
-                            <span className="flex items-center gap-2.5">
-                              <i className="fas fa-box text-[#78716C]"></i> My Orders
-                            </span>
-                            {storeContext.orders?.length > 0 && (
-                              <span className="text-[10px] bg-[#FAF7F2] border border-[#EAE3D9] px-1.5 py-0.5 rounded font-bold text-[#78716C]">
-                                {storeContext.orders.length}
-                              </span>
-                            )}
-                          </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowAccountMenu(false);
+                                  router.push('/account#orders');
+                                }}
+                                className="w-full text-left flex items-center justify-between px-3 py-2 rounded-lg text-[#1D1917] hover:bg-[#FAF7F2] hover:text-[#B5532E] font-medium border-0 bg-transparent cursor-pointer transition-colors apple-pressable"
+                              >
+                                <span className="flex items-center gap-2.5">
+                                  <i className="fas fa-box text-[#78716C]"></i> My Orders
+                                </span>
+                                {storeContext.orders?.length > 0 && (
+                                  <span className="text-[10px] bg-[#FAF7F2] border border-[#EAE3D9] px-1.5 py-0.5 rounded font-bold text-[#78716C]">
+                                    {storeContext.orders.length}
+                                  </span>
+                                )}
+                              </button>
+                            </>
+                          )}
 
                           <button
                             type="button"

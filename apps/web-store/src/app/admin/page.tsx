@@ -375,7 +375,7 @@ export default function AdminHubPage() {
                 </div>
                 <h1 className="text-2xl sm:text-3xl font-bold apple-heading text-white">MANGA Platform Administration</h1>
                 <p className="text-xs text-white/70">
-                  PostgreSQL database status, microservice health, and platform governance.
+                  MySQL database status, catalog publishing, and platform governance.
                 </p>
               </div>
 
@@ -385,6 +385,15 @@ export default function AdminHubPage() {
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
                     Admin: {user.name} ({user.email})
                   </span>
+                  <motion.button
+                    whileTap={{ scale: 0.94 }}
+                    type="button"
+                    onClick={() => setActiveTab('products')}
+                    className="px-3.5 py-1.5 rounded-xl bg-[#B5532E] hover:bg-[#9E4524] text-xs font-bold text-white border border-[#D9A441]/30 cursor-pointer transition-colors flex items-center gap-1.5 apple-pressable"
+                  >
+                    <i className="fas fa-plus-circle"></i>
+                    <span>Add Product</span>
+                  </motion.button>
                   <motion.button
                     whileTap={{ scale: 0.94 }}
                     type="button"
@@ -511,13 +520,14 @@ export default function AdminHubPage() {
             <button
               type="button"
               onClick={() => setActiveTab('products')}
-              className={`px-4 py-2 text-xs font-semibold border-b-2 transition-colors cursor-pointer ${
+              className={`px-4 py-2 text-xs font-semibold border-b-2 transition-colors cursor-pointer flex items-center gap-1.5 ${
                 activeTab === 'products'
                   ? 'border-[#B5532E] text-[#B5532E]'
                   : 'border-transparent text-[#78716C] hover:text-[#1D1917]'
               }`}
             >
-              Live Catalog Sample
+              <i className="fas fa-plus-circle"></i>
+              <span>Add &amp; Manage Products</span>
             </button>
             <button
               type="button"
