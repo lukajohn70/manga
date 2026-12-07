@@ -83,6 +83,7 @@ class CatalogService
                     mp.brand_name,
                     mp.description,
                     mp.image_url,
+                    mp.gallery,
                     mp.rating,
                     mp.reviews_count,
                     mp.attributes,
@@ -202,6 +203,7 @@ class CatalogService
                     mp.brand_name,
                     mp.description,
                     mp.image_url,
+                    mp.gallery,
                     mp.rating,
                     mp.reviews_count,
                     mp.attributes,
@@ -256,6 +258,10 @@ class CatalogService
                 $priceNgn = !empty($offer['price_minor']) ? (int) round(((float) $offer['price_minor']) / 100) : 0;
                 $compareAtNgn = !empty($offer['compare_at_minor']) ? (int) round(((float) $offer['compare_at_minor']) / 100) : null;
                 $image = $row['image_url'] ?: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=900&q=85';
+                $galleryRaw = is_string($row['gallery'] ?? null) ? json_decode($row['gallery'], true) : ($row['gallery'] ?? []);
+                $gallery = (is_array($galleryRaw) && count($galleryRaw) > 0) ? array_values($galleryRaw) : [$image];
+                $attrs = is_string($row['attributes'] ?? null) ? (json_decode($row['attributes'], true) ?: []) : [];
+                $type = ($attrs['type'] ?? null) === 'digital' || ($row['category_slug'] ?? '') === 'digital' ? 'digital' : 'physical';
 
                 return [
                     'product' => [
@@ -271,22 +277,24 @@ class CatalogService
                         'priceUsd' => (int) round($priceNgn / 1400),
                         'oldPriceUsd' => $compareAtNgn !== null ? (int) round($compareAtNgn / 1400) : null,
                         'image' => $image,
-                        'gallery' => [$image],
+                        'gallery' => $gallery,
                         'storeName' => $offer['vendor_name'] ?? 'Verified Merchant',
                         'vendorTier' => $offer['vendor_tier'] ?? 'tier_1',
                         'vendorRating' => 4.9,
                         'vendorLocation' => 'Kaduna Hub',
                         'rating' => (float) ($row['rating'] ?? 5.0) ?: 5.0,
                         'reviewsCount' => (int) ($row['reviews_count'] ?? 0),
-                        'type' => ($row['category_slug'] ?? '') === 'digital' ? 'digital' : 'physical',
+                        'type' => $type,
                         'stockLeft' => $stockLeft,
-                        'deliveryEstimate' => 'Manga Express • Tomorrow',
+                        'deliveryEstimate' => $type === 'digital' ? 'Instant Digital Download / License Key' : 'Manga Express • Tomorrow',
                         'warranty' => '1 Year Warranty',
                         'hook' => (string) $row['title'],
-                        'scannableBenefits' => [],
+                        'scannableBenefits' => $attrs['highlights'] ?? [],
                         'narrativeStory' => $row['description'] ?: '',
-                        'specs' => [],
-                        'boxContents' => [],
+                        'specs' => $attrs['specs'] ?? [],
+                        'boxContents' => $attrs['boxContents'] ?? [],
+                        'isPreorder' => !empty($attrs['isPreorder']),
+                        'preorderNote' => $attrs['preorderNote'] ?? null,
                         'trustShipping' => [
                             'warrantyDuration' => '1 Year Official Warranty',
                             'returnPolicy' => '7-Day Return Guarantee',
@@ -296,8 +304,8 @@ class CatalogService
                             'escrowProtected' => true,
                         ],
                         'faq' => [],
-                        'highlights' => [],
-                        'variants' => [],
+                        'highlights' => $attrs['highlights'] ?? [],
+                        'variants' => $attrs['variants'] ?? [],
                     ],
                     'source' => 'database_' . $driver,
                 ];
@@ -428,7 +436,25 @@ class CatalogService
                 : (int) round($priceMinor * 1.2);
             $stockLeft = max(0, (int) ($input['stockLeft'] ?? 25));
             $nowSql = gmdate('Y-m-d H:i:s');
-            $imageUrl = (string) ($input['imageUrl'] ?? '');
+            $gallery = array_values(array_unique(array_filter(is_array($input['gallery'] ?? null) ? $input['gallery'] : [])));
+            $imageUrl = trim((string) ($input['imageUrl'] ?? ''));
+            if ($imageUrl !== '' && !in_array($imageUrl, $gallery, true)) {
+                array_unshift($gallery, $imageUrl);
+            } elseif ($imageUrl === '' && count($gallery) > 0) {
+                $imageUrl = (string) $gallery[0];
+            }
+
+            $productType = (($input['type'] ?? '') === 'digital' || $categoryRow['slug'] === 'digital') ? 'digital' : 'physical';
+            $attributes = [
+                'category' => $categoryRow['slug'],
+                'type' => $productType,
+                'highlights' => array_values(array_filter(is_array($input['highlights'] ?? null) ? $input['highlights'] : [])),
+                'specs' => array_values(array_filter(is_array($input['specs'] ?? null) ? $input['specs'] : [])),
+                'boxContents' => array_values(array_filter(is_array($input['boxContents'] ?? null) ? $input['boxContents'] : [])),
+                'isPreorder' => !empty($input['isPreorder']),
+                'preorderNote' => !empty($input['isPreorder']) ? (string) ($input['preorderNote'] ?? 'Ships on release date') : null,
+                'variants' => is_array($input['variants'] ?? null) ? $input['variants'] : [],
+            ];
 
             $mpStmt = $pdo->prepare("
                 INSERT INTO {$mpTbl} (
@@ -443,8 +469,8 @@ class CatalogService
                 $input['description'],
                 $categoryRow['id'],
                 $imageUrl !== '' ? $imageUrl : null,
-                json_encode($imageUrl !== '' ? [$imageUrl] : []),
-                json_encode(['category' => $categoryRow['slug']]),
+                json_encode($gallery),
+                json_encode($attributes),
                 $nowSql,
             ]);
 
@@ -456,7 +482,7 @@ class CatalogService
                 $variantId,
                 $productId,
                 $sku,
-                json_encode(['edition' => 'Standard']),
+                json_encode($attributes['variants'] ?: ['edition' => 'Standard']),
                 json_encode(['l' => 200, 'w' => 150, 'h' => 80]),
             ]);
 
@@ -512,6 +538,243 @@ class CatalogService
                 'status' => 500,
                 'message' => 'Failed to create product: ' . $e->getMessage(),
             ];
+        }
+    }
+
+    public function getVendorProducts(string $vendorId): array
+    {
+        try {
+            $this->schema->ensureDatabaseReady();
+            $pdo = $this->schema->getPdo();
+            $mpTbl = $this->schema->table('catalog.master_products');
+            $catTbl = $this->schema->table('catalog.categories');
+            $varTbl = $this->schema->table('catalog.variants');
+            $offerTbl = $this->schema->table('offers.offers');
+            $stockTbl = $this->schema->table('inventory.stock_levels');
+
+            $sql = "
+                SELECT
+                    mp.id, mp.title, mp.brand_name, mp.description, mp.image_url, mp.gallery, mp.attributes, mp.status, mp.created_at,
+                    c.slug as category_slug, c.name as category_name,
+                    var.id as variant_id, var.sku_canonical,
+                    o.id as offer_id, o.price_minor, o.compare_at_minor
+                FROM {$offerTbl} o
+                JOIN {$varTbl} var ON var.id = o.variant_id
+                JOIN {$mpTbl} mp ON mp.id = var.master_product_id
+                JOIN {$catTbl} c ON c.id = mp.category_id
+                WHERE o.vendor_id = ?
+                ORDER BY mp.created_at DESC
+            ";
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute([$vendorId]);
+            $rows = $stmt->fetchAll(\PDO::FETCH_ASSOC) ?: [];
+
+            $variantIds = array_values(array_unique(array_filter(array_map(fn ($r) => (string) ($r['variant_id'] ?? ''), $rows))));
+            $stockByVar = [];
+            if (count($variantIds) > 0) {
+                $placeholders = implode(',', array_fill(0, count($variantIds), '?'));
+                $sStmt = $pdo->prepare("SELECT variant_id, SUM(on_hand - reserved) as stock_left FROM {$stockTbl} WHERE variant_id IN ({$placeholders}) GROUP BY variant_id");
+                $sStmt->execute($variantIds);
+                foreach ($sStmt->fetchAll(\PDO::FETCH_ASSOC) as $sr) {
+                    $stockByVar[(string) $sr['variant_id']] = max(0, (int) $sr['stock_left']);
+                }
+            }
+
+            return array_map(function ($r) use ($stockByVar) {
+                $priceNgn = !empty($r['price_minor']) ? (int) round(((float) $r['price_minor']) / 100) : 0;
+                $oldPriceNgn = !empty($r['compare_at_minor']) ? (int) round(((float) $r['compare_at_minor']) / 100) : null;
+                $attrs = is_string($r['attributes'] ?? null) ? (json_decode($r['attributes'], true) ?: []) : [];
+                $gallery = is_string($r['gallery'] ?? null) ? (json_decode($r['gallery'], true) ?: []) : [];
+                $type = ($attrs['type'] ?? null) === 'digital' || ($r['category_slug'] ?? '') === 'digital' ? 'digital' : 'physical';
+
+                return [
+                    'id' => (string) $r['id'],
+                    'sku' => (string) ($r['sku_canonical'] ?: ('SKU-' . substr((string) $r['id'], 0, 8))),
+                    'title' => (string) $r['title'],
+                    'brand' => $r['brand_name'] ?: 'Generic',
+                    'description' => $r['description'] ?: '',
+                    'category' => $r['category_slug'] ?: 'computing',
+                    'categoryName' => $r['category_name'] ?: 'General Products',
+                    'type' => $type,
+                    'priceNgn' => $priceNgn,
+                    'oldPriceNgn' => $oldPriceNgn,
+                    'stockLeft' => $stockByVar[(string) ($r['variant_id'] ?? '')] ?? 25,
+                    'image' => $r['image_url'] ?: 'https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=900&q=85',
+                    'gallery' => is_array($gallery) ? $gallery : [],
+                    'highlights' => $attrs['highlights'] ?? [],
+                    'specs' => $attrs['specs'] ?? [],
+                    'boxContents' => $attrs['boxContents'] ?? [],
+                    'isPreorder' => !empty($attrs['isPreorder']),
+                    'preorderNote' => $attrs['preorderNote'] ?? null,
+                    'variants' => $attrs['variants'] ?? [],
+                    'status' => $r['status'] ?: 'published',
+                ];
+            }, $rows);
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    public function updateDbProduct(string $id, array $input, array $session): array
+    {
+        try {
+            $this->schema->ensureDatabaseReady();
+            $pdo = $this->schema->getPdo();
+            $mpTbl = $this->schema->table('catalog.master_products');
+            $varTbl = $this->schema->table('catalog.variants');
+            $offerTbl = $this->schema->table('offers.offers');
+            $stockTbl = $this->schema->table('inventory.stock_levels');
+            $vendorTbl = $this->schema->table('vendor.vendors');
+            $catTbl = $this->schema->table('catalog.categories');
+
+            $stmt = $pdo->prepare("
+                SELECT mp.id, mp.attributes, var.id as variant_id, o.id as offer_id, o.vendor_id, v.user_id
+                FROM {$mpTbl} mp
+                JOIN {$varTbl} var ON var.master_product_id = mp.id
+                JOIN {$offerTbl} o ON o.variant_id = var.id
+                JOIN {$vendorTbl} v ON v.id = o.vendor_id
+                WHERE mp.id = ?
+                LIMIT 1
+            ");
+            $stmt->execute([$id]);
+            $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+            if (!$row) {
+                return ['success' => false, 'status' => 404, 'message' => 'Product not found.'];
+            }
+
+            $role = strtoupper((string) ($session['role'] ?? ''));
+            if ($role !== 'ADMIN' && (string) ($row['user_id'] ?? '') !== (string) ($session['userId'] ?? '')) {
+                return ['success' => false, 'status' => 403, 'message' => 'Access denied: You can only update your own store products.'];
+            }
+
+            $pdo->beginTransaction();
+            try {
+                if (array_key_exists('stockLeft', $input)) {
+                    $newStock = max(0, (int) $input['stockLeft']);
+                    $uStock = $pdo->prepare("UPDATE {$stockTbl} SET on_hand = ?, reserved = 0, updated_at = ? WHERE variant_id = ?");
+                    $uStock->execute([$newStock, gmdate('Y-m-d H:i:s'), $row['variant_id']]);
+                    if ($uStock->rowCount() === 0) {
+                        $pdo->prepare("INSERT INTO {$stockTbl} (id, variant_id, on_hand, reserved, updated_at) VALUES (?, ?, ?, 0, ?)")
+                            ->execute([SecurityService::generateUuidV4(), $row['variant_id'], $newStock, gmdate('Y-m-d H:i:s')]);
+                    }
+                }
+
+                if (isset($input['priceNgn']) && (float) $input['priceNgn'] > 0) {
+                    $priceMinor = (int) round(((float) $input['priceNgn']) * 100);
+                    $compareMinor = !empty($input['oldPriceNgn'])
+                        ? (int) round(((float) $input['oldPriceNgn']) * 100)
+                        : (int) round($priceMinor * 1.2);
+                    $pdo->prepare("UPDATE {$offerTbl} SET price_minor = ?, compare_at_minor = ? WHERE id = ?")
+                        ->execute([$priceMinor, $compareMinor, $row['offer_id']]);
+                }
+
+                if (!empty($input['title'])) {
+                    $catIdSql = '';
+                    $params = [
+                        $input['title'],
+                        $input['brand'] ?? 'Generic',
+                        $input['description'] ?? '',
+                    ];
+                    if (!empty($input['category'])) {
+                        $cStmt = $pdo->prepare("SELECT id, slug FROM {$catTbl} WHERE LOWER(slug) = LOWER(?) LIMIT 1");
+                        $cStmt->execute([$input['category']]);
+                        if ($catRow = $cStmt->fetch(\PDO::FETCH_ASSOC)) {
+                            $catIdSql = ', category_id = ?';
+                            $params[] = $catRow['id'];
+                        }
+                    }
+
+                    $attrs = is_string($row['attributes'] ?? null) ? (json_decode($row['attributes'], true) ?: []) : [];
+                    if (isset($input['type'])) $attrs['type'] = $input['type'] === 'digital' ? 'digital' : 'physical';
+                    if (isset($input['highlights'])) $attrs['highlights'] = array_values(array_filter((array) $input['highlights']));
+                    if (isset($input['specs'])) $attrs['specs'] = array_values(array_filter((array) $input['specs']));
+                    if (isset($input['boxContents'])) $attrs['boxContents'] = array_values(array_filter((array) $input['boxContents']));
+                    if (array_key_exists('isPreorder', $input)) {
+                        $attrs['isPreorder'] = !empty($input['isPreorder']);
+                        $attrs['preorderNote'] = !empty($input['isPreorder']) ? (string) ($input['preorderNote'] ?? 'Ships on release date') : null;
+                    }
+                    if (isset($input['variants'])) $attrs['variants'] = (array) $input['variants'];
+
+                    $imgSql = '';
+                    if (array_key_exists('imageUrl', $input) || array_key_exists('gallery', $input)) {
+                        $gallery = array_values(array_unique(array_filter((array) ($input['gallery'] ?? []))));
+                        $img = trim((string) ($input['imageUrl'] ?? ''));
+                        if ($img !== '' && !in_array($img, $gallery, true)) {
+                            array_unshift($gallery, $img);
+                        } elseif ($img === '' && count($gallery) > 0) {
+                            $img = (string) $gallery[0];
+                        }
+                        $imgSql = ', image_url = ?, gallery = ?';
+                        $params[] = $img !== '' ? $img : null;
+                        $params[] = json_encode($gallery);
+                    }
+
+                    $params[] = json_encode($attrs);
+                    $params[] = $id;
+                    $pdo->prepare("UPDATE {$mpTbl} SET title = ?, brand_name = ?, description = ? {$catIdSql} {$imgSql}, attributes = ? WHERE id = ?")
+                        ->execute($params);
+                }
+
+                $pdo->commit();
+                return ['success' => true, 'message' => 'Product updated successfully.'];
+            } catch (\Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                return ['success' => false, 'status' => 500, 'message' => 'Failed to update product: ' . $e->getMessage()];
+            }
+        } catch (\Throwable $e) {
+            return ['success' => false, 'status' => 500, 'message' => $e->getMessage()];
+        }
+    }
+
+    public function deleteDbProduct(string $id, array $session): array
+    {
+        try {
+            $this->schema->ensureDatabaseReady();
+            $pdo = $this->schema->getPdo();
+            $mpTbl = $this->schema->table('catalog.master_products');
+            $varTbl = $this->schema->table('catalog.variants');
+            $offerTbl = $this->schema->table('offers.offers');
+            $stockTbl = $this->schema->table('inventory.stock_levels');
+            $vendorTbl = $this->schema->table('vendor.vendors');
+
+            $stmt = $pdo->prepare("
+                SELECT mp.id, var.id as variant_id, o.id as offer_id, v.user_id
+                FROM {$mpTbl} mp
+                JOIN {$varTbl} var ON var.master_product_id = mp.id
+                JOIN {$offerTbl} o ON o.variant_id = var.id
+                JOIN {$vendorTbl} v ON v.id = o.vendor_id
+                WHERE mp.id = ?
+                LIMIT 1
+            ");
+            $stmt->execute([$id]);
+            $row = $stmt->fetch(\PDO::FETCH_ASSOC);
+            if (!$row) {
+                return ['success' => false, 'status' => 404, 'message' => 'Product not found.'];
+            }
+
+            $role = strtoupper((string) ($session['role'] ?? ''));
+            if ($role !== 'ADMIN' && (string) ($row['user_id'] ?? '') !== (string) ($session['userId'] ?? '')) {
+                return ['success' => false, 'status' => 403, 'message' => 'Access denied: You can only delete your own store products.'];
+            }
+
+            $pdo->beginTransaction();
+            try {
+                $pdo->prepare("DELETE FROM {$stockTbl} WHERE variant_id = ?")->execute([$row['variant_id']]);
+                $pdo->prepare("DELETE FROM {$offerTbl} WHERE id = ?")->execute([$row['offer_id']]);
+                $pdo->prepare("DELETE FROM {$varTbl} WHERE id = ?")->execute([$row['variant_id']]);
+                $pdo->prepare("DELETE FROM {$mpTbl} WHERE id = ?")->execute([$id]);
+                $pdo->commit();
+                return ['success' => true, 'message' => 'Product removed from catalog.'];
+            } catch (\Throwable $e) {
+                if ($pdo->inTransaction()) {
+                    $pdo->rollBack();
+                }
+                return ['success' => false, 'status' => 500, 'message' => 'Failed to delete product: ' . $e->getMessage()];
+            }
+        } catch (\Throwable $e) {
+            return ['success' => false, 'status' => 500, 'message' => $e->getMessage()];
         }
     }
 }

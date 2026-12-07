@@ -344,5 +344,38 @@ class StorefrontApiTest extends TestCase
         $this->getJson("/api/products/{$productId}")
             ->assertOk()
             ->assertJsonPath('product.stockLeft', 12);
+
+        // Seller Central dashboard, profile/bank update, inline stock update, and product deletion
+        $this->withHeaders(['Authorization' => "Bearer {$merchantToken}"])
+            ->getJson('/api/vendor/dashboard')
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('kpis.activeProductsCount', 1);
+
+        $this->withHeaders(array_merge($headers, [
+            'Authorization' => "Bearer {$merchantToken}",
+        ]))->postJson('/api/vendor/profile', [
+            'businessName' => 'Kaduna Audio Hub',
+            'ownerName' => 'Ibrahim Aliyu',
+            'bankName' => 'Guaranty Trust Bank (GTBank)',
+            'accountNumber' => '0123456789',
+            'accountName' => 'Kaduna Audio Hub Ltd',
+        ])->assertOk()->assertJsonPath('success', true);
+
+        $this->withHeaders(array_merge($headers, [
+            'Authorization' => "Bearer {$merchantToken}",
+        ]))->patchJson("/api/products/{$productId}", [
+            'stockLeft' => 7,
+        ])->assertOk()->assertJsonPath('success', true);
+
+        $this->getJson("/api/products/{$productId}")
+            ->assertOk()
+            ->assertJsonPath('product.stockLeft', 7);
+
+        $this->withHeaders(array_merge($headers, [
+            'Authorization' => "Bearer {$merchantToken}",
+        ]))->deleteJson("/api/products/{$productId}")
+            ->assertOk()
+            ->assertJsonPath('success', true);
     }
 }

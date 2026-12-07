@@ -18,6 +18,8 @@ Route::post('/auth', [AuthController::class, 'handle']);
 Route::get('/products', [ProductController::class, 'index']);
 Route::post('/products', [ProductController::class, 'store']);
 Route::get('/products/{id}', [ProductController::class, 'show']);
+Route::match(['patch', 'put', 'post'], '/products/{id}', [ProductController::class, 'update']);
+Route::delete('/products/{id}', [ProductController::class, 'destroy']);
 
 Route::get('/categories', [CategoryController::class, 'index']);
 
@@ -29,6 +31,10 @@ Route::post('/orders', [OrderController::class, 'store']);
 Route::get('/tracking/{ref}', [TrackingController::class, 'show']);
 
 Route::post('/vendor/register', [VendorController::class, 'register']);
+Route::get('/vendor/dashboard', [VendorController::class, 'dashboard']);
+Route::post('/vendor/profile', [VendorController::class, 'updateProfile']);
+Route::post('/vendor/payouts', [VendorController::class, 'requestPayout']);
+Route::match(['patch', 'post'], '/vendor/orders/{orderNumber}', [VendorController::class, 'updateOrderStatus']);
 
 Route::post('/upload', [UploadController::class, 'store']);
 

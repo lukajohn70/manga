@@ -135,15 +135,45 @@ class ProductController extends Controller
                 $imageUrl = $rawImage;
             }
 
+            $gallery = array_values(array_filter(array_map(function ($url) {
+                $u = trim((string) $url);
+                return (str_starts_with($u, 'https://') || str_starts_with($u, 'http://') || str_starts_with($u, '/uploads/') || str_starts_with($u, '/images/')) ? $u : '';
+            }, is_array($body['gallery'] ?? null) ? $body['gallery'] : [])));
+
+            $highlights = array_values(array_filter(array_map(
+                fn ($h) => $this->security->sanitizeString((string) $h),
+                is_array($body['highlights'] ?? null) ? $body['highlights'] : []
+            )));
+            $specs = array_values(array_filter(array_map(function ($s) {
+                if (!is_array($s)) {
+                    return null;
+                }
+                $k = $this->security->sanitizeString((string) ($s['label'] ?? ''));
+                $v = $this->security->sanitizeString((string) ($s['value'] ?? ''));
+                return ($k !== '' && $v !== '') ? ['label' => $k, 'value' => $v] : null;
+            }, is_array($body['specs'] ?? null) ? $body['specs'] : [])));
+            $boxContents = array_values(array_filter(array_map(
+                fn ($b) => $this->security->sanitizeString((string) $b),
+                is_array($body['boxContents'] ?? null) ? $body['boxContents'] : []
+            )));
+
             $created = $this->catalog->createDbProduct([
                 'title' => $title,
                 'brand' => $brand,
                 'description' => $description,
                 'category' => $category,
+                'type' => (($body['type'] ?? '') === 'digital') ? 'digital' : 'physical',
                 'priceNgn' => $priceNgn,
                 'oldPriceNgn' => $oldPriceNgn,
                 'stockLeft' => $stockLeft,
                 'imageUrl' => $imageUrl,
+                'gallery' => $gallery,
+                'highlights' => $highlights,
+                'specs' => $specs,
+                'boxContents' => $boxContents,
+                'isPreorder' => !empty($body['isPreorder']),
+                'preorderNote' => $this->security->sanitizeString((string) ($body['preorderNote'] ?? '')),
+                'variants' => is_array($body['variants'] ?? null) ? $body['variants'] : [],
             ], $session);
 
             if (empty($created['success'])) {
@@ -164,6 +194,75 @@ class ProductController extends Controller
                 'message' => 'Failed to create product.',
                 'error' => $e->getMessage(),
             ], 500);
+        }
+    }
+
+    public function update(Request $request, string $id): JsonResponse
+    {
+        try {
+            if (!$this->security->verifyCsrf($request)) {
+                return response()->json(['success' => false, 'message' => 'Invalid CSRF token.'], 403);
+            }
+            $session = $this->security->getSessionFromRequest($request);
+            if (!$session) {
+                return response()->json(['success' => false, 'message' => 'Authentication required.'], 401);
+            }
+            if (!in_array(strtoupper((string) ($session['role'] ?? '')), ['VENDOR', 'ADMIN'], true)) {
+                return response()->json(['success' => false, 'message' => 'Merchant or Admin role required.'], 403);
+            }
+
+            $body = $request->all();
+            $payload = [];
+            if (array_key_exists('stockLeft', $body)) {
+                $payload['stockLeft'] = max(0, (int) $body['stockLeft']);
+            }
+            if (isset($body['priceNgn']) && (float) $body['priceNgn'] > 0) {
+                $payload['priceNgn'] = (float) $body['priceNgn'];
+                $payload['oldPriceNgn'] = isset($body['oldPriceNgn']) && $body['oldPriceNgn'] !== '' ? (float) $body['oldPriceNgn'] : null;
+            }
+            if (!empty($body['title'])) {
+                $payload['title'] = $this->security->sanitizeString((string) $body['title']);
+                $payload['brand'] = $this->security->sanitizeString((string) ($body['brand'] ?? 'Generic')) ?: 'Generic';
+                $payload['category'] = strtolower(trim((string) ($body['category'] ?? 'computing')));
+                $payload['description'] = trim(strip_tags((string) ($body['description'] ?? '')));
+                if (isset($body['type'])) $payload['type'] = $body['type'] === 'digital' ? 'digital' : 'physical';
+                if (isset($body['imageUrl'])) $payload['imageUrl'] = trim((string) $body['imageUrl']);
+                if (isset($body['gallery']) && is_array($body['gallery'])) $payload['gallery'] = $body['gallery'];
+                if (isset($body['highlights']) && is_array($body['highlights'])) $payload['highlights'] = $body['highlights'];
+                if (isset($body['specs']) && is_array($body['specs'])) $payload['specs'] = $body['specs'];
+                if (isset($body['boxContents']) && is_array($body['boxContents'])) $payload['boxContents'] = $body['boxContents'];
+                if (array_key_exists('isPreorder', $body)) {
+                    $payload['isPreorder'] = !empty($body['isPreorder']);
+                    $payload['preorderNote'] = $this->security->sanitizeString((string) ($body['preorderNote'] ?? ''));
+                }
+                if (isset($body['variants']) && is_array($body['variants'])) $payload['variants'] = $body['variants'];
+            }
+
+            $res = $this->catalog->updateDbProduct($id, $payload, $session);
+            return response()->json($res, $res['success'] ? 200 : ($res['status'] ?? 400));
+        } catch (\Throwable $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 500);
+        }
+    }
+
+    public function destroy(Request $request, string $id): JsonResponse
+    {
+        try {
+            if (!$this->security->verifyCsrf($request)) {
+                return response()->json(['success' => false, 'message' => 'Invalid CSRF token.'], 403);
+            }
+            $session = $this->security->getSessionFromRequest($request);
+            if (!$session) {
+                return response()->json(['success' => false, 'message' => 'Authentication required.'], 401);
+            }
+            if (!in_array(strtoupper((string) ($session['role'] ?? '')), ['VENDOR', 'ADMIN'], true)) {
+                return response()->json(['success' => false, 'message' => 'Merchant or Admin role required.'], 403);
+            }
+
+            $res = $this->catalog->deleteDbProduct($id, $session);
+            return response()->json($res, $res['success'] ? 200 : ($res['status'] ?? 400));
+        } catch (\Throwable $e) {
+            return response()->json(['success' => false, 'message' => $e->getMessage()], 500);
         }
     }
 }

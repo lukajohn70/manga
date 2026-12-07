@@ -153,6 +153,8 @@ class DatabaseSchemaService
                 )");
             }
 
+            $this->ensureVendorExtensionTables($pdo, $driver);
+
             $usersTbl = $this->table('identity.users');
             $adminStmt = $pdo->prepare("SELECT id FROM {$usersTbl} WHERE LOWER(email) = LOWER(?) LIMIT 1");
             $adminStmt->execute([self::ADMIN_EMAIL]);
@@ -184,6 +186,8 @@ class DatabaseSchemaService
                 'offers.offers',
                 'catalog.variants',
                 'catalog.master_products',
+                'vendor.payouts',
+                'vendor.profiles',
                 'vendor.vendors',
             ];
 
@@ -256,15 +260,13 @@ class DatabaseSchemaService
     {
         if ($driver === 'pgsql') {
             $this->applyPostgresDdl($pdo);
-            return;
-        }
-
-        if ($driver === 'sqlite') {
+        } elseif ($driver === 'sqlite') {
             $this->applySqliteDdl($pdo);
-            return;
+        } else {
+            $this->applyMysqlDdl($pdo);
         }
 
-        $this->applyMysqlDdl($pdo);
+        $this->ensureVendorExtensionTables($pdo, $driver);
     }
 
     private function applyMysqlDdl(\PDO $pdo): void
@@ -671,5 +673,96 @@ class DatabaseSchemaService
         foreach ($statements as $sql) {
             $pdo->exec($sql);
         }
+    }
+
+    /**
+     * Ensure vendor profile & payout tables exist idempotently across existing databases.
+     */
+    public function ensureVendorExtensionTables(\PDO $pdo, string $driver): void
+    {
+        if ($driver === 'pgsql') {
+            $pdo->exec("CREATE TABLE IF NOT EXISTS vendor.profiles (
+                vendor_id UUID PRIMARY KEY REFERENCES vendor.vendors(id) ON DELETE CASCADE,
+                owner_name VARCHAR(128),
+                phone VARCHAR(48),
+                support_email VARCHAR(191),
+                city VARCHAR(64) DEFAULT 'Kaduna',
+                description TEXT,
+                bank_name VARCHAR(128),
+                account_number VARCHAR(32),
+                account_name VARCHAR(191),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )");
+            $pdo->exec("CREATE TABLE IF NOT EXISTS vendor.payouts (
+                id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                vendor_id UUID NOT NULL REFERENCES vendor.vendors(id) ON DELETE CASCADE,
+                amount_minor BIGINT NOT NULL,
+                currency VARCHAR(3) NOT NULL DEFAULT 'NGN',
+                bank_name VARCHAR(128) NOT NULL,
+                account_number VARCHAR(32) NOT NULL,
+                account_name VARCHAR(191),
+                status VARCHAR(32) NOT NULL DEFAULT 'processing',
+                reference VARCHAR(64) NOT NULL UNIQUE,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )");
+            return;
+        }
+
+        if ($driver === 'sqlite') {
+            $pdo->exec("CREATE TABLE IF NOT EXISTS vendor_profiles (
+                vendor_id TEXT PRIMARY KEY,
+                owner_name TEXT,
+                phone TEXT,
+                support_email TEXT,
+                city TEXT DEFAULT 'Kaduna',
+                description TEXT,
+                bank_name TEXT,
+                account_number TEXT,
+                account_name TEXT,
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )");
+            $pdo->exec("CREATE TABLE IF NOT EXISTS vendor_payouts (
+                id TEXT PRIMARY KEY,
+                vendor_id TEXT NOT NULL,
+                amount_minor INTEGER NOT NULL,
+                currency TEXT NOT NULL DEFAULT 'NGN',
+                bank_name TEXT NOT NULL,
+                account_number TEXT NOT NULL,
+                account_name TEXT,
+                status TEXT NOT NULL DEFAULT 'processing',
+                reference TEXT UNIQUE NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )");
+            return;
+        }
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS vendor_profiles (
+            vendor_id CHAR(36) PRIMARY KEY,
+            owner_name VARCHAR(128) NULL,
+            phone VARCHAR(48) NULL,
+            support_email VARCHAR(191) NULL,
+            city VARCHAR(64) NOT NULL DEFAULT 'Kaduna',
+            description TEXT NULL,
+            bank_name VARCHAR(128) NULL,
+            account_number VARCHAR(32) NULL,
+            account_name VARCHAR(191) NULL,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            CONSTRAINT fk_vprof_vendor FOREIGN KEY (vendor_id) REFERENCES vendor_vendors(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
+
+        $pdo->exec("CREATE TABLE IF NOT EXISTS vendor_payouts (
+            id CHAR(36) PRIMARY KEY,
+            vendor_id CHAR(36) NOT NULL,
+            amount_minor BIGINT NOT NULL,
+            currency VARCHAR(3) NOT NULL DEFAULT 'NGN',
+            bank_name VARCHAR(128) NOT NULL,
+            account_number VARCHAR(32) NOT NULL,
+            account_name VARCHAR(191) NULL,
+            status VARCHAR(32) NOT NULL DEFAULT 'processing',
+            reference VARCHAR(64) NOT NULL UNIQUE,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            INDEX idx_vpayout_vendor (vendor_id),
+            CONSTRAINT fk_vpayout_vendor FOREIGN KEY (vendor_id) REFERENCES vendor_vendors(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci");
     }
 }
